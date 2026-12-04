@@ -189,12 +189,10 @@ export const backupRepository = {
         const systemSettings = await tx.systemSetting.findMany({
           orderBy: { key: 'asc' },
         });
-        const rawUsers = await tx.user.findMany({
+        const users = await tx.user.findMany({
           orderBy: { createdAt: 'asc' },
+          omit: { passwordHash: !includeCredentials },
         });
-        const users = includeCredentials
-          ? rawUsers
-          : rawUsers.map(({ passwordHash: _omitted, ...rest }) => rest);
         const userRoles = await tx.userRole.findMany({
           orderBy: { createdAt: 'asc' },
         });
