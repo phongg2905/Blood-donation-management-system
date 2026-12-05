@@ -85,6 +85,13 @@ function whereFromFilter(
   };
 }
 
+// Campaign status maintenance should not add two writes to every page read.
+// One shared sweep per process keeps boundaries current without making nearby
+// list/detail requests repeat the same updates.
+const CAMPAIGN_SYNC_INTERVAL_MS = 15_000;
+let nextCampaignSyncAt = 0;
+let campaignSyncInFlight: Promise<void> | null = null;
+
 export const campaignRepository = {
   /** No capacity-style contention here — a plain transaction is enough. */
   transaction: <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) =>
@@ -126,15 +133,39 @@ export const campaignRepository = {
       AND: [where, { status: { not: 'OPEN' } }],
     };
 
-    const [openCount, otherCount] = await Promise.all([
+    const firstPageOpen = filter.skip === 0
+      ? database.donationCampaign.findMany({
+          where: openWhere,
+          include,
+          take: filter.take,
+          orderBy: { startsAt: filter.sort ?? 'asc' },
+        })
+      : Promise.resolve(null);
+
+    const [openCount, otherCount, openItemsOnFirstPage] = await Promise.all([
       database.donationCampaign.count({
         where: openWhere,
       }),
       database.donationCampaign.count({
         where: otherWhere,
       }),
+      firstPageOpen,
     ]);
     const total = openCount + otherCount;
+
+    if (openItemsOnFirstPage) {
+      const items = [...openItemsOnFirstPage];
+      if (items.length < filter.take) {
+        const otherItems = await database.donationCampaign.findMany({
+          where: otherWhere,
+          include,
+          take: filter.take - items.length,
+          orderBy: { startsAt: filter.sort ?? 'asc' },
+        });
+        items.push(...otherItems);
+      }
+      return { items, total };
+    }
 
     let items: Prisma.DonationCampaignGetPayload<{
       include: typeof include;
@@ -206,25 +237,29 @@ export const campaignRepository = {
     data: Prisma.DonationCampaignUncheckedUpdateInput,
   ) => tx.donationCampaign.update({ where: { id }, data }),
 
-  async syncExpiredCampaigns(now: Date = new Date()): Promise<void> {
-    await database.donationCampaign.updateMany({
-      where: {
-        status: { in: ['OPEN', 'CLOSED'] },
-        endsAt: { lte: now },
-      },
-      data: {
-        status: 'COMPLETED',
-      },
+  syncExpiredCampaigns(now: Date = new Date()): Promise<void> {
+    if (campaignSyncInFlight) return campaignSyncInFlight;
+    if (Date.now() < nextCampaignSyncAt) return Promise.resolve();
+    campaignSyncInFlight = (async () => {
+      await database.donationCampaign.updateMany({
+        where: {
+          status: { in: ['OPEN', 'CLOSED'] },
+          endsAt: { lte: now },
+        },
+        data: { status: 'COMPLETED' },
+      });
+      await database.donationCampaign.updateMany({
+        where: {
+          status: 'OPEN',
+          registrationClosesAt: { lte: now },
+          endsAt: { gt: now },
+        },
+        data: { status: 'CLOSED' },
+      });
+      nextCampaignSyncAt = Date.now() + CAMPAIGN_SYNC_INTERVAL_MS;
+    })().finally(() => {
+      campaignSyncInFlight = null;
     });
-    await database.donationCampaign.updateMany({
-      where: {
-        status: 'OPEN',
-        registrationClosesAt: { lte: now },
-        endsAt: { gt: now },
-      },
-      data: {
-        status: 'CLOSED',
-      },
-    });
+    return campaignSyncInFlight;
   },
 };

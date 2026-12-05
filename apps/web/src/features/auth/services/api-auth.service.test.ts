@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ApiNetworkError,
   getAccessToken,
   resetRefreshQueue,
   setAccessToken,
@@ -85,7 +86,64 @@ describe('ApiAuthService', () => {
     );
   });
 
+  it('signs in when registration succeeded but its response was lost', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(ok({ accessToken: 'recovered-token', user }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new ApiAuthService().register({
+      fullName: user.fullName,
+      email: user.email,
+      citizenId: '001200012345',
+      password: 'Demo@Password1',
+    })).resolves.toEqual(user);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/auth/register',
+      '/api/auth/login',
+    ]);
+    expect(getAccessToken()).toBe('recovered-token');
+  });
+
+  it('preserves the uncertain registration error if recovery cannot sign in', async () => {
+    const unauthorized = new Response(JSON.stringify({
+      success: false,
+      error: { code: 'AUTH_INVALID_CREDENTIALS', message: 'Invalid credentials' },
+    }), { status: 401 });
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(unauthorized);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new ApiAuthService().register({
+      fullName: user.fullName,
+      email: user.email,
+      citizenId: '001200012345',
+      password: 'Demo@Password1',
+    })).rejects.toBeInstanceOf(ApiNetworkError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it('does not sign in after a definitive duplicate-email response', async () => {
+    const conflict = new Response(JSON.stringify({
+      success: false,
+      error: { code: 'AUTH_EMAIL_EXISTS', message: 'Email exists' },
+    }), { status: 409 });
+    const fetchMock = vi.fn().mockResolvedValue(conflict);
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new ApiAuthService().register({
+      fullName: user.fullName,
+      email: user.email,
+      citizenId: '001200012345',
+      password: 'Demo@Password1',
+    })).rejects.toMatchObject({ code: 'AUTH_EMAIL_EXISTS' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('restores an expired access token through the refresh cookie', async () => {
+    setAccessToken('expired-token');
     const unauthorized = new Response(
       JSON.stringify({
         success: false,
@@ -110,6 +168,20 @@ describe('ApiAuthService', () => {
         }),
       }),
     );
+  });
+
+  it('restores a cookie session without an avoidable /auth/me 401 on reload', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ accessToken: 'restored-token' }))
+      .mockResolvedValueOnce(ok(user));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(new ApiAuthService().getCurrentUser()).resolves.toEqual(user);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/auth/refresh',
+      '/api/auth/me',
+    ]);
+    expect(getAccessToken()).toBe('restored-token');
   });
 
   it('exposes the development reset token returned by the backend', async () => {

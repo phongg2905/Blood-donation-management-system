@@ -1,4 +1,6 @@
+import { lazy, Suspense, type ComponentType } from 'react';
 import { Route, Routes } from 'react-router-dom';
+import { Spinner } from '@/components/ui/Spinner';
 import { PermissionGuard } from '@/features/auth/guards/PermissionGuard';
 import { ProtectedRoute } from '@/features/auth/guards/ProtectedRoute';
 import { ForbiddenPage } from '@/features/auth/pages/ForbiddenPage';
@@ -8,39 +10,37 @@ import { NotFoundPage } from '@/features/auth/pages/NotFoundPage';
 import { RegisterPage } from '@/features/auth/pages/RegisterPage';
 import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 import { AUTH_ROUTES } from '@/features/auth/routing';
-import { ProfilePage } from '@/features/profile/pages/ProfilePage';
 import { RoleLayout } from '@/layouts/RoleLayout';
-import { HomePage } from '../pages/HomePage';
-import {
-  CampaignListPage,
-  CampaignDetailPage,
-  CampaignCreatePage,
-  CampaignEditPage,
-} from '@/features/campaigns/CampaignPages';
-import { TimeSlotPage } from '@/features/campaigns/TimeSlotPage';
-import { CampaignStaffPage } from '@/features/campaigns/CampaignStaffPage';
-import { DonorRegistrationPage } from '@/features/workflow/DonorRegistrationPage';
-import { CheckInPage } from '@/features/workflow/CheckInPage';
-import {
-  ScreeningPage,
-  ScreeningQueuePage,
-} from '@/features/workflow/ScreeningPage';
-import {
-  BloodBagsPage,
-  NewBloodBagPage,
-} from '@/features/workflow/BloodBagPages';
-import {
-  CertificateDetailPage,
-  CertificatesPage,
-  DonorHistoryPage,
-} from '@/features/workflow/DonorPages';
-import { UsersPage } from '@/features/admin/UsersPage';
-import { RolesPage } from '@/features/admin/RolesPage';
-import { AuditLogsPage } from '@/features/admin/AuditLogsPage';
-import { SettingsPage } from '@/features/admin/SettingsPage';
-import { ReportsPage } from '@/features/admin/ReportsPage';
-import { BackupsPage } from '@/features/admin/BackupsPage';
-import { AdminOverviewPage } from '@/features/admin/AdminOverviewPage';
+
+const route = <T extends Record<string, unknown>, K extends keyof T>(
+  loader: () => Promise<T>,
+  name: K,
+) => lazy(async () => ({ default: (await loader())[name] as ComponentType }));
+
+const HomePage = route(() => import('../pages/HomePage'), 'HomePage');
+const ProfilePage = route(() => import('@/features/profile/pages/ProfilePage'), 'ProfilePage');
+const CampaignListPage = route(() => import('@/features/campaigns/CampaignPages'), 'CampaignListPage');
+const CampaignDetailPage = route(() => import('@/features/campaigns/CampaignPages'), 'CampaignDetailPage');
+const CampaignCreatePage = route(() => import('@/features/campaigns/CampaignPages'), 'CampaignCreatePage');
+const CampaignEditPage = route(() => import('@/features/campaigns/CampaignPages'), 'CampaignEditPage');
+const TimeSlotPage = route(() => import('@/features/campaigns/TimeSlotPage'), 'TimeSlotPage');
+const CampaignStaffPage = route(() => import('@/features/campaigns/CampaignStaffPage'), 'CampaignStaffPage');
+const DonorRegistrationPage = route(() => import('@/features/workflow/DonorRegistrationPage'), 'DonorRegistrationPage');
+const CheckInPage = route(() => import('@/features/workflow/CheckInPage'), 'CheckInPage');
+const ScreeningPage = route(() => import('@/features/workflow/ScreeningPage'), 'ScreeningPage');
+const ScreeningQueuePage = route(() => import('@/features/workflow/ScreeningPage'), 'ScreeningQueuePage');
+const BloodBagsPage = route(() => import('@/features/workflow/BloodBagPages'), 'BloodBagsPage');
+const NewBloodBagPage = route(() => import('@/features/workflow/BloodBagPages'), 'NewBloodBagPage');
+const CertificateDetailPage = route(() => import('@/features/workflow/DonorPages'), 'CertificateDetailPage');
+const CertificatesPage = route(() => import('@/features/workflow/DonorPages'), 'CertificatesPage');
+const DonorHistoryPage = route(() => import('@/features/workflow/DonorPages'), 'DonorHistoryPage');
+const UsersPage = route(() => import('@/features/admin/UsersPage'), 'UsersPage');
+const RolesPage = route(() => import('@/features/admin/RolesPage'), 'RolesPage');
+const AuditLogsPage = route(() => import('@/features/admin/AuditLogsPage'), 'AuditLogsPage');
+const SettingsPage = route(() => import('@/features/admin/SettingsPage'), 'SettingsPage');
+const ReportsPage = route(() => import('@/features/admin/ReportsPage'), 'ReportsPage');
+const BackupsPage = route(() => import('@/features/admin/BackupsPage'), 'BackupsPage');
+const AdminOverviewPage = route(() => import('@/features/admin/AdminOverviewPage'), 'AdminOverviewPage');
 
 /**
  * Route table.
@@ -50,6 +50,11 @@ import { AdminOverviewPage } from '@/features/admin/AdminOverviewPage';
  */
 export function AppRoutes() {
   return (
+    <Suspense fallback={
+      <div role="status" aria-label="Đang tải trang…" style={{ display: 'grid', placeItems: 'center', minHeight: '50vh' }}>
+        <Spinner />
+      </div>
+    }>
     <Routes>
       {/* Public */}
       <Route path={AUTH_ROUTES.login} element={<LoginPage />} />
@@ -298,5 +303,6 @@ export function AppRoutes() {
       {/* Unknown route */}
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
+    </Suspense>
   );
 }

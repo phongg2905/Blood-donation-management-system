@@ -12,6 +12,10 @@ app.disable('x-powered-by');
 // cross-origin; origin must stay a specific value (never '*') when it is.
 app.use(cors({ origin: appConfig.corsOrigin, credentials: true }));
 app.use(`${appConfig.apiPrefix}/backups`, express.json({ limit: '25mb' }));
+app.use(
+  `${appConfig.apiPrefix}/certificates/upload-photo`,
+  express.json({ limit: '10mb' }),
+);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(authenticate);

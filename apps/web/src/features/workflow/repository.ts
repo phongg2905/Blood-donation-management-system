@@ -13,6 +13,7 @@ import {
   apiPatch,
   apiPost,
 } from '@/services/api';
+import { HEALTH_QUESTIONNAIRE_VERSION } from './domain';
 import type {
   BackendBloodType,
   BloodBag,
@@ -169,7 +170,7 @@ export function mapRegistration(
     healthDeclaration: dto.healthDeclaration
       ? {
           answers:
-            (dto.healthDeclaration.answers as Record<string, boolean>) ?? {},
+            (dto.healthDeclaration.answers as Record<string, boolean | number | string>) ?? {},
           confirmed: true,
           declaredAt:
             dto.healthDeclaration.submittedAt ??
@@ -266,7 +267,7 @@ export class ApiWorkflowRepository implements WorkflowRepository {
       timeSlotId: input.slot?.id || undefined,
       healthDeclaration: {
         answers: input.health.answers,
-        questionnaireVersion: 'v1.0',
+        questionnaireVersion: HEALTH_QUESTIONNAIRE_VERSION,
       },
     });
     return mapRegistration(

@@ -37,6 +37,14 @@ function formatDdMmYyyy(dateStr?: string | null): string {
   return `${day}/${month}/${year}`;
 }
 
+function isValidPastDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value &&
+    date.getTime() <= Date.now();
+}
+
 function formatSlotRangeTime(slotStartsAt?: string | null, slotEndsAt?: string | null): string {
   if (!slotStartsAt) return 'Theo lịch hẹn';
   const start = new Date(slotStartsAt);
@@ -786,10 +794,15 @@ export function DonorHistoryPage() {
 export interface PhysicalCertificateRecord {
   id: string;
   donorId: string;
+  /** Serial number printed on the paper certificate. */
   code: string;
+  identityNumber?: string;
+  holderName?: string;
+  birthDate?: string;
+  address?: string;
   donationDate: string;
   facilityName: string;
-  location: string;
+  location?: string;
   volumeMl: number;
   bloodGroup: string;
   imageUrl: string;
@@ -811,15 +824,29 @@ export function CertificatesPage() {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [filePreview, setFilePreview] = useState<string>('');
   const [formCode, setFormCode] = useState<string>('');
-  const [formDate, setFormDate] = useState<string>(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [formIdentity, setFormIdentity] = useState<string>('');
+  const [formName, setFormName] = useState<string>('');
+  const [formBirthDate, setFormBirthDate] = useState<string>('');
+  const [formAddress, setFormAddress] = useState<string>('');
+  const [formDate, setFormDate] = useState<string>('');
   const [formFacility, setFormFacility] = useState<string>('');
-  const [formVolume, setFormVolume] = useState<number>(350);
-  const [formBloodGroup, setFormBloodGroup] = useState<string>('B Rh+');
+  const [formVolume, setFormVolume] = useState<string>('');
+  const [formBloodGroup, setFormBloodGroup] = useState<string>('');
   const [formNotes, setFormNotes] = useState<string>('');
   const [uploadError, setUploadError] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const prefilledForDonor = useRef<string | null>(null);
+
+  function openUploadModal() {
+    if (currentUser && prefilledForDonor.current !== currentUser.id) {
+      setFormIdentity(currentUser.citizenId ?? '');
+      setFormName(currentUser.fullName ?? '');
+      setFormBirthDate(currentUser.dateOfBirth?.slice(0, 10) ?? '');
+      prefilledForDonor.current = currentUser.id;
+    }
+    setUploadError('');
+    setShowUploadModal(true);
+  }
 
   // Load from localStorage and purge any old mock demo records
   useEffect(() => {
@@ -857,8 +884,8 @@ export function CertificatesPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setUploadError('Vui lòng chọn hoặc chụp tệp hình ảnh (JPG, PNG).');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setUploadError('Vui lòng chọn ảnh JPG, PNG hoặc WebP.');
       return;
     }
 
@@ -868,9 +895,6 @@ export function CertificatesPage() {
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setFilePreview(reader.result);
-        if (!formCode) {
-          setFormCode(`CN-${Math.floor(100 + Math.random() * 900)}/${new Date().getFullYear()}`);
-        }
       }
     };
     reader.readAsDataURL(file);
@@ -883,8 +907,25 @@ export function CertificatesPage() {
       setUploadError('Vui lòng chụp hoặc tải ảnh tờ giấy chứng nhận.');
       return;
     }
+    if (!formIdentity.trim() || !formName.trim() || !formBirthDate || !formAddress.trim() || !formCode.trim()) {
+      setUploadError('Vui lòng nhập đầy đủ giấy tờ tùy thân, họ tên, ngày sinh, địa chỉ và số sêri đúng theo giấy chứng nhận.');
+      return;
+    }
+    if (!isValidPastDate(formBirthDate) || (formDate && !isValidPastDate(formDate))) {
+      setUploadError('Vui lòng kiểm tra lại ngày sinh và ngày hiến máu.');
+      return;
+    }
+    if (certificates.some((cert) => cert.code.trim().toLowerCase() === formCode.trim().toLowerCase())) {
+      setUploadError('Số sêri này đã có trong kho chứng nhận.');
+      return;
+    }
     if (!formFacility.trim()) {
       setUploadError('Vui lòng nhập đơn vị hoặc cơ sở tiếp nhận máu.');
+      return;
+    }
+    const volumeMl = Number(formVolume);
+    if (!Number.isInteger(volumeMl) || volumeMl <= 0 || volumeMl > 1000) {
+      setUploadError('Vui lòng nhập lượng máu ghi trên giấy chứng nhận (ml).');
       return;
     }
 
@@ -901,11 +942,14 @@ export function CertificatesPage() {
       const newRecord: PhysicalCertificateRecord = {
         id: `cert-user-${Date.now()}`,
         donorId,
-        code: formCode.trim() || `CN-${Date.now().toString().slice(-4)}`,
+        code: formCode.trim(),
+        identityNumber: formIdentity.trim(),
+        holderName: formName.trim(),
+        birthDate: formBirthDate,
+        address: formAddress.trim(),
         donationDate: formDate,
         facilityName: formFacility.trim(),
-        location: 'Địa điểm theo giấy chứng nhận',
-        volumeMl: Number(formVolume) || 350,
+        volumeMl,
         bloodGroup: formBloodGroup,
         imageUrl: finalImageUrl,
         uploadedAt: new Date().toISOString(),
@@ -913,19 +957,27 @@ export function CertificatesPage() {
       };
 
       const updated = [newRecord, ...certificates];
-      setCertificates(updated);
       try {
         localStorage.setItem(storageKey, JSON.stringify(updated));
       } catch {
-        // Ignore storage error
+        throw new Error('Không thể lưu chứng nhận trên trình duyệt này. Vui lòng kiểm tra dung lượng lưu trữ và thử lại.');
       }
+      setCertificates(updated);
 
       // Reset and close
       setSelectedFile(null);
       setFilePreview('');
       setFormCode('');
+      setFormIdentity('');
+      setFormName('');
+      setFormBirthDate('');
+      setFormAddress('');
+      setFormDate('');
       setFormFacility('');
+      setFormVolume('');
+      setFormBloodGroup('');
       setFormNotes('');
+      prefilledForDonor.current = null;
       setUploadError('');
       setShowUploadModal(false);
     } catch (err) {
@@ -963,15 +1015,15 @@ export function CertificatesPage() {
           type="button"
           className="btn btn--primary"
           style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-          onClick={() => {
-            setUploadError('');
-            setShowUploadModal(true);
-          }}
+          onClick={openUploadModal}
         >
           <Camera size={18} />
           <span>Chụp / Tải ảnh chứng nhận mới</span>
         </button>
       </div>
+      <p className="workflow-muted">
+        Thông tin trong kho ảnh này hiện được lưu trên trình duyệt đang sử dụng; ảnh được tải lên kho lưu trữ khi bạn chọn Lưu.
+      </p>
 
       {/* Gallery Grid */}
       {certificates.length === 0 ? (
@@ -999,9 +1051,7 @@ export function CertificatesPage() {
                     <ZoomIn size={16} /> Phóng to ảnh
                   </span>
                 </div>
-                <div className="cert-photo-card__badge">
-                  {cert.bloodGroup}
-                </div>
+                {cert.bloodGroup && <div className="cert-photo-card__badge">{cert.bloodGroup}</div>}
               </div>
 
               {/* Card body */}
@@ -1013,11 +1063,12 @@ export function CertificatesPage() {
                   </span>
                 </div>
                 <div className="cert-photo-card__facility">{cert.facilityName}</div>
+                {cert.holderName && <div className="cert-photo-card__facility">{cert.holderName}</div>}
                 <div className="cert-photo-card__meta">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  {cert.donationDate && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                     <Calendar size={14} style={{ opacity: 0.8 }} />
                     Ngày hiến: {formatDdMmYyyy(cert.donationDate)}
-                  </span>
+                  </span>}
                 </div>
                 {cert.notes && (
                   <p style={{ fontSize: '0.8rem', color: '#64748b', margin: '4px 0 0' }}>
@@ -1078,7 +1129,8 @@ export function CertificatesPage() {
           </div>
           <div className="cert-lightbox-toolbar">
             <span style={{ color: '#ffffff', fontWeight: 600, fontSize: '0.95rem' }}>
-              {activeLightbox.code} · {activeLightbox.facilityName} ({formatDdMmYyyy(activeLightbox.donationDate)})
+              {activeLightbox.code} · {activeLightbox.facilityName}
+              {activeLightbox.donationDate && ` (${formatDdMmYyyy(activeLightbox.donationDate)})`}
             </span>
             <a
               href={activeLightbox.imageUrl}
@@ -1136,8 +1188,7 @@ export function CertificatesPage() {
                 {/* Dropzone / File input */}
                 <input
                   type="file"
-                  accept="image/*"
-                  capture="environment"
+                  accept="image/jpeg,image/png,image/webp"
                   ref={fileInputRef}
                   style={{ display: 'none' }}
                   onChange={handleFileChange}
@@ -1180,76 +1231,50 @@ export function CertificatesPage() {
                       Bấm vào đây để Chụp ảnh hoặc Tải ảnh giấy chứng nhận từ máy
                     </p>
                     <p style={{ fontSize: '0.82rem', color: '#64748b', margin: 0 }}>
-                      Hỗ trợ JPG, PNG, ảnh chụp camera điện thoại
+                      Tải ảnh mặt trong của giấy chứng nhận: đủ bốn góc, không chói và rõ chữ. Hỗ trợ JPG, PNG, WebP.
                     </p>
                   </div>
                 )}
 
-                {/* Information Fields */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '16px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '4px' }}>
-                      Mã số trên giấy chứng nhận
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Ví dụ: CN-435/2023"
-                      value={formCode}
-                      onChange={(e) => setFormCode(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '4px' }}>
-                      Ngày hiến máu
-                    </label>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={formDate}
-                      onChange={(e) => setFormDate(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ marginTop: '12px' }}>
-                  <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '4px' }}>
-                    Cơ sở tiếp nhận máu / Đơn vị tổ chức *
+                {/* Read the values from the photographed paper; do not invent defaults. */}
+                <p className="workflow-muted">Họ tên, số giấy tờ và ngày sinh (nếu có) được điền sẵn từ tài khoản; bạn có thể sửa hoặc xóa. Địa chỉ cần nhập đúng theo giấy chứng nhận.</p>
+                <div className="cert-form-grid">
+                  <label className="cert-form-field">
+                    <span>Giấy tờ tùy thân *</span>
+                    <input type="text" className="form-input" placeholder="Số giấy tờ ghi trên giấy chứng nhận" value={formIdentity} onChange={(e) => setFormIdentity(e.target.value)} required />
                   </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Ví dụ: Bệnh viện Truyền máu Huyết học TP.HCM"
-                    value={formFacility}
-                    onChange={(e) => setFormFacility(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '4px' }}>
-                      Lượng máu đã hiến (ml)
-                    </label>
-                    <select
-                      className="form-input"
-                      value={formVolume}
-                      onChange={(e) => setFormVolume(Number(e.target.value))}
-                    >
-                      <option value={250}>250 ml</option>
-                      <option value={350}>350 ml</option>
-                      <option value={450}>450 ml</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, marginBottom: '4px' }}>
-                      Nhóm máu (nếu có ghi)
-                    </label>
-                    <select
-                      className="form-input"
-                      value={formBloodGroup}
-                      onChange={(e) => setFormBloodGroup(e.target.value)}
-                    >
+                  <label className="cert-form-field">
+                    <span>Họ và tên *</span>
+                    <input type="text" className="form-input" placeholder="Họ tên ghi trên giấy chứng nhận" value={formName} onChange={(e) => setFormName(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Ngày sinh *</span>
+                    <input type="date" className="form-input" value={formBirthDate} onChange={(e) => setFormBirthDate(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Địa chỉ *</span>
+                    <input type="text" className="form-input" placeholder="Địa chỉ ghi trên giấy chứng nhận" value={formAddress} onChange={(e) => setFormAddress(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Cơ sở tiếp nhận máu *</span>
+                    <input type="text" className="form-input" placeholder="Cơ sở ghi trên giấy chứng nhận" value={formFacility} onChange={(e) => setFormFacility(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Lượng máu đã hiến (ml) *</span>
+                    <input type="number" className="form-input" min="1" max="1000" step="1" placeholder="Ví dụ: 250" value={formVolume} onChange={(e) => setFormVolume(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Số sêri *</span>
+                    <input type="text" className="form-input" placeholder="Số sêri ở góc dưới giấy chứng nhận" value={formCode} onChange={(e) => setFormCode(e.target.value)} required />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Ngày hiến máu (nếu có ghi)</span>
+                    <input type="date" className="form-input" value={formDate} onChange={(e) => setFormDate(e.target.value)} />
+                  </label>
+                  <label className="cert-form-field">
+                    <span>Nhóm máu (nếu có ghi)</span>
+                    <select className="form-input" value={formBloodGroup} onChange={(e) => setFormBloodGroup(e.target.value)}>
+                      <option value="">Chọn nếu có ghi trên giấy</option>
                       <option value="A Rh+">A Rh+</option>
                       <option value="A Rh-">A Rh-</option>
                       <option value="B Rh+">B Rh+</option>
@@ -1259,7 +1284,7 @@ export function CertificatesPage() {
                       <option value="AB Rh+">AB Rh+</option>
                       <option value="AB Rh-">AB Rh-</option>
                     </select>
-                  </div>
+                  </label>
                 </div>
 
                 <div style={{ marginTop: '12px' }}>
@@ -1363,16 +1388,32 @@ export function CertificateDetailPage() {
             <h2 className="history-panel-card__title">Thông tin giấy chứng nhận</h2>
             <div className="zebra-table-list">
               <div className="zebra-table-row">
-                <span className="zebra-table-label">Số chứng nhận:</span>
+                <span className="zebra-table-label">Số sêri:</span>
                 <span className="zebra-table-value">{cert.code}</span>
               </div>
               <div className="zebra-table-row">
-                <span className="zebra-table-label">Đơn vị cấp:</span>
+                <span className="zebra-table-label">Giấy tờ tùy thân:</span>
+                <span className="zebra-table-value">{cert.identityNumber || 'Chưa ghi'}</span>
+              </div>
+              <div className="zebra-table-row">
+                <span className="zebra-table-label">Họ và tên:</span>
+                <span className="zebra-table-value">{cert.holderName || 'Chưa ghi'}</span>
+              </div>
+              <div className="zebra-table-row">
+                <span className="zebra-table-label">Ngày sinh:</span>
+                <span className="zebra-table-value">{cert.birthDate ? formatDdMmYyyy(cert.birthDate) : 'Chưa ghi'}</span>
+              </div>
+              <div className="zebra-table-row">
+                <span className="zebra-table-label">Địa chỉ:</span>
+                <span className="zebra-table-value">{cert.address || 'Chưa ghi'}</span>
+              </div>
+              <div className="zebra-table-row">
+                <span className="zebra-table-label">Cơ sở tiếp nhận máu:</span>
                 <span className="zebra-table-value">{cert.facilityName}</span>
               </div>
               <div className="zebra-table-row">
                 <span className="zebra-table-label">Ngày hiến máu:</span>
-                <span className="zebra-table-value">{formatDdMmYyyy(cert.donationDate)}</span>
+                <span className="zebra-table-value">{cert.donationDate ? formatDdMmYyyy(cert.donationDate) : 'Chưa ghi'}</span>
               </div>
               <div className="zebra-table-row">
                 <span className="zebra-table-label">Lượng máu đã hiến:</span>
@@ -1380,7 +1421,7 @@ export function CertificateDetailPage() {
               </div>
               <div className="zebra-table-row">
                 <span className="zebra-table-label">Nhóm máu:</span>
-                <span className="zebra-table-value">{cert.bloodGroup}</span>
+                <span className="zebra-table-value">{cert.bloodGroup || 'Chưa ghi'}</span>
               </div>
               {cert.notes && (
                 <div className="zebra-table-row">

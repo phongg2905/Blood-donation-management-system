@@ -241,16 +241,24 @@ export async function apiGetAll<T>(path: string): Promise<T[]> {
   const [pathname, queryString] = path.split('?');
   const params = new URLSearchParams(queryString);
   params.set('limit', '100');
-  const items: T[] = [];
-  for (let page = 1; ; page++) {
-    params.set('page', String(page));
-    const response = await apiGet<T[]>(`${pathname}?${params}`);
-    items.push(...response.data);
-    if (
-      !response.meta ||
-      response.data.length === 0 ||
-      response.meta.page * response.meta.limit >= response.meta.total
-    )
-      return items;
+  params.set('page', '1');
+  const first = await apiGet<T[]>(`${pathname}?${params}`);
+  const items = [...first.data];
+  if (!first.meta || first.data.length === 0) return items;
+
+  const totalPages = Math.ceil(first.meta.total / first.meta.limit);
+  // The first response tells us the page count. Fetch a few remaining pages
+  // together so large lists do not pay one full network round trip per page.
+  for (let start = 2; start <= totalPages; start += 4) {
+    const pages = Array.from(
+      { length: Math.min(4, totalPages - start + 1) },
+      (_, index) => start + index,
+    );
+    const responses = await Promise.all(pages.map((page) => {
+      params.set('page', String(page));
+      return apiGet<T[]>(`${pathname}?${params}`);
+    }));
+    for (const response of responses) items.push(...response.data);
   }
+  return items;
 }

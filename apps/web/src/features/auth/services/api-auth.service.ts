@@ -1,9 +1,11 @@
 import type { CurrentUser } from '@blood/shared-types';
 import {
+  ApiNetworkError,
   ApiRequestError,
   apiGet,
   apiPatch,
   apiPost,
+  getAccessToken,
   refreshSession,
   setAccessToken,
   setRefreshHandler,
@@ -50,6 +52,9 @@ const REFRESH_PATH = '/auth/refresh';
 const LOGOUT_PATH = '/auth/logout';
 const ME_PATH = '/auth/me';
 const REGISTER_PATH = '/auth/register';
+// Registration hashes a password and creates several related records. On a
+// slow or waking server it can outlast the transport's default 8-second limit.
+const REGISTER_TIMEOUT_MS = 30_000;
 const FORGOT_PATH = '/auth/forgot-password';
 const RESET_PATH = '/auth/reset-password';
 
@@ -70,22 +75,35 @@ export class ApiAuthService implements AuthService {
   }
 
   /**
-   * Public registration. Sends only `{ fullName, email, password }` — the API
+   * Public registration. Sends the donor's name, email, citizen ID and password;
    * assigns the DONOR role; the client cannot request a role.
    */
   async register(input: RegisterInput): Promise<AuthUser> {
-    const response = await apiPost<LoginResponse>(
-      REGISTER_PATH,
-      {
-        fullName: input.fullName,
-        email: input.email,
-        password: input.password,
-        citizenId: input.citizenId,
-      },
-      { anonymous: true },
-    );
-    setAccessToken(response.data.accessToken);
-    return response.data.user;
+    try {
+      const response = await apiPost<LoginResponse>(
+        REGISTER_PATH,
+        {
+          fullName: input.fullName,
+          email: input.email,
+          password: input.password,
+          citizenId: input.citizenId,
+        },
+        { anonymous: true, timeoutMs: REGISTER_TIMEOUT_MS },
+      );
+      setAccessToken(response.data.accessToken);
+      return response.data.user;
+    } catch (error) {
+      if (!(error instanceof ApiNetworkError)) throw error;
+
+      // A lost response does not tell us whether the server saved the account.
+      // Verify with the submitted credentials instead of posting a second
+      // registration, which would report a misleading duplicate-email error.
+      try {
+        return await this.login({ email: input.email, password: input.password });
+      } catch {
+        throw error;
+      }
+    }
   }
 
   async logout(): Promise<void> {
@@ -105,6 +123,10 @@ export class ApiAuthService implements AuthService {
    */
   async getCurrentUser(): Promise<AuthUser | null> {
     try {
+      // On a page reload the access token is intentionally absent. Restore
+      // the cookie session first instead of waiting for a predictable 401
+      // from /auth/me and paying for an extra network round trip.
+      if (!getAccessToken() && !(await this.refresh())) return null;
       const response = await apiGet<CurrentUser>(ME_PATH);
       return response.data;
     } catch (error) {

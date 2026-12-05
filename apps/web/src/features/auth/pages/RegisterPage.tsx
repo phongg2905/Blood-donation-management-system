@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { ApiNetworkError } from '@/services/api';
 import {
   Button,
   Checkbox,
@@ -88,6 +89,9 @@ export function RegisterPage() {
       navigate(resolveLandingPath(user), { replace: true });
     } catch (error) {
       const described = describeAuthError(error);
+      if (error instanceof ApiNetworkError) {
+        described.message = 'Chưa xác nhận được kết quả đăng ký. Tài khoản có thể đã được tạo; vui lòng thử đăng nhập bằng email và mật khẩu vừa nhập.';
+      }
       setFormError(described);
       setErrors(pickFieldErrors(described.fields, REGISTER_FIELDS));
     } finally {

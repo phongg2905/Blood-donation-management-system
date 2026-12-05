@@ -15,8 +15,8 @@ import type {
  * changes — pages and components keep consuming these types.
  */
 
-/** One answer per catalogue question: `true` means "yes / có". */
-export type HealthAnswers = Readonly<Record<string, boolean>>;
+/** Yes/no answers plus the number and date of prior donations. */
+export type HealthAnswers = Readonly<Record<string, boolean | number | string>>;
 
 export interface CheckInRecord {
   id: string;

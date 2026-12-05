@@ -18,6 +18,8 @@ import { useCampaignQuery } from '@/features/campaigns/hooks';
 import {
   BLOOD_GROUP_OPTIONS,
   HEALTH_QUESTIONS,
+  LEGACY_HEALTH_QUESTIONS,
+  formatHealthAnswer,
   MEASUREMENT_FIELDS,
   OPERATIONAL_STATUS_SHORT_LABELS,
   QUICK_TEST_OPTIONS,
@@ -542,7 +544,7 @@ export function ScreeningQueuePage() {
                 {paginatedQueue.map(({ registration, screening }) => {
                   // Check if health declaration has any warning answers
                   const hasRiskAnswers = registration.healthDeclaration?.answers
-                    ? Object.values(registration.healthDeclaration.answers).some((val) => val === true)
+                    ? [...HEALTH_QUESTIONS, ...LEGACY_HEALTH_QUESTIONS].some((question) => registration.healthDeclaration?.answers[question.code] === true)
                     : false;
 
                   return (
@@ -870,7 +872,9 @@ export function ScreeningPage() {
             <h2 style={{ fontSize: '1.05rem', margin: '0 0 8px' }}>Tờ khai sức khỏe</h2>
             {registration.healthDeclaration?.answers ? (
               <div className="screening-declaration-box">
-                {HEALTH_QUESTIONS.map((q) => {
+                {[...HEALTH_QUESTIONS, ...LEGACY_HEALTH_QUESTIONS]
+                  .filter((q) => registration.healthDeclaration?.answers[q.code] !== undefined)
+                  .map((q) => {
                   const ans = registration.healthDeclaration?.answers[q.code];
                   const isYes = ans === true;
                   return (
@@ -894,11 +898,23 @@ export function ScreeningPage() {
                             <AlertTriangle size={12} /> CÓ
                           </span>
                         ) : (
-                          'Không'
+                          formatHealthAnswer(ans)
                         )}
                       </span>
                     </div>
                   );
+                })}
+                {([
+                  ['DONATION_COUNT', 'Số lần đã hiến máu'],
+                  ['LAST_DONATION_DATE', 'Ngày hiến máu gần nhất'],
+                  ['LAST_WEEK_DETAILS', 'Bệnh, triệu chứng hoặc thuốc trong tuần gần nhất'],
+                  ['MEDICAL_NOTES', 'Thông tin bổ sung'],
+                ] as const).map(([code, label]) => {
+                  const value = registration.healthDeclaration?.answers[code];
+                  if (value === undefined || value === '') return null;
+                  return <div key={code} className="screening-declaration-item">
+                    <span>{label}</span><strong>{formatHealthAnswer(value)}</strong>
+                  </div>;
                 })}
               </div>
             ) : (

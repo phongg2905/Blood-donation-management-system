@@ -232,6 +232,7 @@ describe('clinic check-in page', () => {
       route: '/clinic/screening/seed-reg-2',
     });
     expect(await screen.findByText(/Nhóm máu hồ sơ \(tham chiếu\)/)).toBeInTheDocument();
+    expect(screen.getByText('Trong 24 giờ qua bạn có sốt hoặc mệt mỏi bất thường?')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Nhóm máu ABO')).toHaveValue('A'));
     expect(screen.getByLabelText('Yếu tố Rh')).toHaveValue('POSITIVE');
     expect(screen.getByLabelText(/Đã kiểm tra kết quả nhóm máu của đợt này/)).not.toBeChecked();
@@ -370,9 +371,10 @@ describe('donor registration page', () => {
 
     for (const question of screen.getAllByText('Không'))
       await user.click(question);
+    await user.type(screen.getByLabelText('Số lần bạn đã hiến máu *'), '0');
     await user.click(
       screen.getByLabelText(
-        'Tôi xác nhận các thông tin khai báo trên là đúng sự thật.',
+        /Tôi đã hiểu và trả lời trung thực/,
       ),
     );
     await user.click(screen.getByRole('button', { name: 'Tiếp tục' }));

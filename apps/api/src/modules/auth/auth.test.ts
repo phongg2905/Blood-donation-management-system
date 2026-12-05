@@ -171,6 +171,24 @@ describe('POST /auth/login', () => {
       await cleanupUser(donor.body.data.user.id);
     }
   });
+
+  test('returns the saved donor birth date for certificate prefilling', async () => {
+    const donor = await registerDonor();
+    try {
+      await database.donorProfile.update({
+        where: { userId: donor.body.data.user.id },
+        data: { dateOfBirth: new Date('2005-09-20T00:00:00.000Z') },
+      });
+      const me = await fetch(`${base}/api/auth/me`, {
+        headers: { Authorization: `Bearer ${donor.body.data.accessToken}` },
+      });
+      const body = await me.json();
+      assert.equal(me.status, 200);
+      assert.equal(body.data.dateOfBirth, '2005-09-20');
+    } finally {
+      await cleanupUser(donor.body.data.user.id);
+    }
+  });
 });
 
 describe('GET /auth/me without a token', () => {

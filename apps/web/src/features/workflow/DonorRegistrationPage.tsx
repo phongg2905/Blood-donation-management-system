@@ -8,7 +8,9 @@ import { STATUS_LABELS } from '@/features/campaigns/domain';
 import type { Campaign, TimeSlot } from '@/features/campaigns/types';
 import {
   HEALTH_QUESTIONS,
+  HEALTH_QUESTION_GROUPS,
   REGISTRATION_STATUS_LABELS,
+  formatHealthAnswer,
   formatDate,
   formatSlotRange,
   validateHealthDeclaration,
@@ -21,7 +23,7 @@ import {
   Stepper,
   type StepDefinition,
 } from './components';
-import type { DonorRegistration } from './types';
+import type { DonorRegistration, HealthAnswers } from './types';
 
 const STEPS: readonly StepDefinition[] = [
   { id: 'campaign', label: 'Chọn đợt hiến' },
@@ -40,7 +42,7 @@ export function DonorRegistrationPage() {
   const [step, setStep] = useState(0);
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [slot, setSlot] = useState<TimeSlot | null>(null);
-  const [answers, setAnswers] = useState<Record<string, boolean>>({});
+  const [answers, setAnswers] = useState<HealthAnswers>({});
   const [confirmed, setConfirmed] = useState(false);
   const [healthErrors, setHealthErrors] = useState<FieldErrors>({});
   const [created, setCreated] = useState<DonorRegistration | null>(null);
@@ -109,9 +111,16 @@ export function DonorRegistrationPage() {
   }
 
   function submitHealth() {
-    const errors = validateHealthDeclaration(answers, confirmed);
+    const nextAnswers = { ...answers };
+    if (nextAnswers.ILLNESS_LAST_WEEK !== true && nextAnswers.MEDICATION_LAST_WEEK !== true)
+      delete nextAnswers.LAST_WEEK_DETAILS;
+    if (nextAnswers.DONATION_COUNT === 0) delete nextAnswers.LAST_DONATION_DATE;
+    const errors = validateHealthDeclaration(nextAnswers, confirmed);
     setHealthErrors(errors);
-    if (Object.keys(errors).length === 0) setStep(3);
+    if (Object.keys(errors).length === 0) {
+      setAnswers(nextAnswers);
+      setStep(3);
+    }
   }
 
   function confirm() {
@@ -257,8 +266,17 @@ export function DonorRegistrationPage() {
       {step === 2 && (
         <section className="workflow-card" aria-labelledby="step-health">
           <h2 id="step-health">Bước 3 · Khai báo sức khỏe</h2>
+          <p className="workflow-muted">
+            Bảng hỏi dựa trên Phần II, Phụ lục 2 Thông tư 26/2013/TT-BYT.
+            Vui lòng trả lời từng mục; bác sĩ sẽ khám và kết luận tại điểm hiến máu.
+            {' '}<a href="https://binhchanhhospital.vn/Images/Content/26.2013.TT.BYT%20-huong%20dan%20hoat%20dong%20truyen%20mau.pdf#page=54" target="_blank" rel="noopener noreferrer">Xem mẫu của Bộ Y tế</a>.
+          </p>
           <div className="workflow-questions">
-            {HEALTH_QUESTIONS.map((question) => (
+            {HEALTH_QUESTION_GROUPS.map((group) => (
+              <section key={group} aria-label={group}>
+                <h3>{group}</h3>
+                {group === 'Tiền sử bệnh' && <p className="workflow-muted">Nếu đã từng mắc, hãy chọn Có để bác sĩ trao đổi thêm.</p>}
+                {HEALTH_QUESTIONS.filter((question) => question.group === group).map((question) => (
               <fieldset key={question.code} className="workflow-question">
                 <legend>{question.label}</legend>
                 <div className="workflow-choice">
@@ -295,7 +313,64 @@ export function DonorRegistrationPage() {
                   <p className="field__error">{healthErrors[question.code]}</p>
                 )}
               </fieldset>
+                ))}
+                {group === 'Công việc và lần hiến trước' && (
+                  <div className="workflow-question">
+                    <label htmlFor="donation-count">Số lần bạn đã hiến máu *</label>
+                    <input
+                      id="donation-count"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={typeof answers.DONATION_COUNT === 'number' ? answers.DONATION_COUNT : ''}
+                      onChange={(event) => setAnswers((prev) => ({
+                        ...prev,
+                        DONATION_COUNT: event.target.value === '' ? '' : Number(event.target.value),
+                        ...(event.target.value === '0' ? { LAST_DONATION_DATE: '' } : {}),
+                      }))}
+                    />
+                    {healthErrors.DONATION_COUNT && <p className="field__error">{healthErrors.DONATION_COUNT}</p>}
+                    {typeof answers.DONATION_COUNT === 'number' && answers.DONATION_COUNT > 0 && (
+                      <>
+                        <label htmlFor="last-donation-date">Ngày hiến máu gần nhất *</label>
+                        <input
+                          id="last-donation-date"
+                          type="date"
+                          max={new Date().toISOString().slice(0, 10)}
+                          value={typeof answers.LAST_DONATION_DATE === 'string' ? answers.LAST_DONATION_DATE : ''}
+                          onChange={(event) => setAnswers((prev) => ({ ...prev, LAST_DONATION_DATE: event.target.value }))}
+                        />
+                        {healthErrors.LAST_DONATION_DATE && <p className="field__error">{healthErrors.LAST_DONATION_DATE}</p>}
+                      </>
+                    )}
+                  </div>
+                )}
+                {group === 'Trong tuần gần nhất' &&
+                  (answers.ILLNESS_LAST_WEEK === true || answers.MEDICATION_LAST_WEEK === true) && (
+                    <div className="workflow-question">
+                      <label htmlFor="last-week-details">Ghi rõ bệnh, triệu chứng hoặc thuốc đang dùng *</label>
+                      <textarea
+                        id="last-week-details"
+                        rows={3}
+                        value={typeof answers.LAST_WEEK_DETAILS === 'string' ? answers.LAST_WEEK_DETAILS : ''}
+                        onChange={(event) => setAnswers((prev) => ({ ...prev, LAST_WEEK_DETAILS: event.target.value }))}
+                      />
+                      {healthErrors.LAST_WEEK_DETAILS && <p className="field__error">{healthErrors.LAST_WEEK_DETAILS}</p>}
+                    </div>
+                  )}
+              </section>
             ))}
+          </div>
+          <div className="workflow-question">
+            <label htmlFor="medical-notes">Thông tin sức khỏe khác muốn báo cho bác sĩ (nếu có)</label>
+            <textarea
+              id="medical-notes"
+              rows={3}
+              maxLength={1000}
+              value={typeof answers.MEDICAL_NOTES === 'string' ? answers.MEDICAL_NOTES : ''}
+              onChange={(event) => setAnswers((prev) => ({ ...prev, MEDICAL_NOTES: event.target.value }))}
+            />
+            {healthErrors.MEDICAL_NOTES && <p className="field__error">{healthErrors.MEDICAL_NOTES}</p>}
           </div>
           <Checkbox
             id="health-confirm"
@@ -303,7 +378,7 @@ export function DonorRegistrationPage() {
             error={healthErrors.confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
           >
-            Tôi xác nhận các thông tin khai báo trên là đúng sự thật.
+            Tôi đã hiểu và trả lời trung thực, hiện cảm thấy đủ khỏe để tự nguyện hiến máu. Tôi sẽ không hiến nếu tự thấy có nguy cơ lây truyền bệnh và sẽ báo ngay cho cơ sở tiếp nhận nếu phát hiện nguy cơ sau khi hiến.
           </Checkbox>
           <div className="workflow-actions">
             <Button variant="secondary" onClick={() => setStep(1)}>
@@ -338,9 +413,19 @@ export function DonorRegistrationPage() {
             {HEALTH_QUESTIONS.map((question) => (
               <li key={question.code}>
                 <span>{question.label}</span>
-                <strong>{answers[question.code] ? 'Có' : 'Không'}</strong>
+                <strong>{formatHealthAnswer(answers[question.code])}</strong>
               </li>
             ))}
+            <li><span>Số lần đã hiến máu</span><strong>{formatHealthAnswer(answers.DONATION_COUNT)}</strong></li>
+            {typeof answers.DONATION_COUNT === 'number' && answers.DONATION_COUNT > 0 && (
+              <li><span>Ngày hiến máu gần nhất</span><strong>{formatHealthAnswer(answers.LAST_DONATION_DATE)}</strong></li>
+            )}
+            {typeof answers.LAST_WEEK_DETAILS === 'string' && answers.LAST_WEEK_DETAILS.trim() && (
+              <li><span>Bệnh, triệu chứng hoặc thuốc trong tuần gần nhất</span><strong>{answers.LAST_WEEK_DETAILS}</strong></li>
+            )}
+            {typeof answers.MEDICAL_NOTES === 'string' && answers.MEDICAL_NOTES.trim() && (
+              <li><span>Thông tin bổ sung</span><strong>{answers.MEDICAL_NOTES}</strong></li>
+            )}
           </ul>
           <Feedback error={mutation.error} />
           <div className="workflow-actions">

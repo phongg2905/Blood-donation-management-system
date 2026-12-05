@@ -54,6 +54,9 @@ const toCurrentUser = (user: UserWithAccess): CurrentUser => ({
   citizenId: user.donorProfile?.citizenId ?? null,
   phone: user.donorProfile?.phone ?? null,
   address: user.donorProfile?.address ?? null,
+  dateOfBirth: user.donorProfile?.dateOfBirth
+    ? new Date(user.donorProfile.dateOfBirth).toISOString().slice(0, 10)
+    : null,
   roles: user.roleCodes,
   permissions: user.permissionCodes,
 });
@@ -93,22 +96,34 @@ export const authService = {
   async register(input: unknown, ctx: RequestContext): Promise<AuthResult> {
     const data = validateRegister(input);
 
-    const existing = await authRepository.findByEmailWithAccess(data.email);
-    if (existing) throw AppError.conflict(ERROR_CODES.AUTH_EMAIL_EXISTS);
-
-    const donorRole = await authRepository.findDonorRole();
-    if (!donorRole)
-      throw AppError.internal('DONOR role is missing; run pnpm db:seed');
+    if (await authRepository.emailExists(data.email))
+      throw AppError.conflict(ERROR_CODES.AUTH_EMAIL_EXISTS);
 
     const passwordHash = await hashPassword(data.password);
+    const userId = randomUUID();
+    const sessionId = randomUUID();
+    const refreshToken = signRefreshToken({ sub: userId, sid: sessionId });
+    const refreshExpiresAt = new Date(
+      Date.now() + authConfig.refreshTokenTtlDays * 24 * 60 * 60 * 1000,
+    );
     const created = await authRepository.createDonor({
+      id: userId,
       email: data.email,
       passwordHash,
       fullName: data.fullName,
       citizenId: data.citizenId,
       phone: data.phone,
-      donorRoleId: donorRole.id,
+      session: {
+        id: sessionId,
+        tokenHash: hashOpaqueToken(refreshToken),
+        expiresAt: refreshExpiresAt,
+        ipAddress: ctx.ipAddress,
+        userAgent: ctx.userAgent,
+      },
     }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw AppError.internal('DONOR role is missing; run pnpm db:seed');
+      }
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const target = String(error.meta?.target ?? '');
         if (target.includes('citizenId')) {
@@ -119,22 +134,28 @@ export const authService = {
       throw error;
     });
 
-    await auditLogService.recordSafely(
-      {
+    const [user] = await Promise.all([
+      authRepository.findByIdWithAccess(created.id),
+      auditLogService.recordSafely({
         actorId: created.id,
         action: AUDIT_ACTIONS.USER_CREATED,
         entityType: AUDIT_ENTITY_TYPES.USER,
         entityId: created.id,
         ipAddress: ctx.ipAddress,
         userAgent: ctx.userAgent,
-      },
-      database,
-    );
-
-    const user = await authRepository.findByIdWithAccess(created.id);
+      }, database),
+    ]);
     if (!user) throw AppError.internal('User vanished right after creation');
 
-    const tokens = await issueSession(user, ctx);
+    const tokens: SessionTokens = {
+      accessToken: signAccessToken({
+        sub: user.id,
+        roles: user.roleCodes,
+        permissions: user.permissionCodes,
+      }),
+      refreshToken,
+      refreshExpiresAt,
+    };
     return { tokens, user: toCurrentUser(user) };
   },
 
@@ -167,20 +188,15 @@ export const authService = {
       throw AppError.unauthorized(ERROR_CODES.AUTH_ACCOUNT_INACTIVE);
     }
 
-    await authRepository.touchLastLogin(user.id);
-    await auditLogService.recordSafely(
-      {
-        actorId: user.id,
-        action: AUDIT_ACTIONS.LOGIN_SUCCESS,
-        entityType: AUDIT_ENTITY_TYPES.USER,
-        entityId: user.id,
-        ipAddress: ctx.ipAddress,
-        userAgent: ctx.userAgent,
-      },
-      database,
-    );
-
     const tokens = await issueSession(user, ctx);
+    await auditLogService.recordSafely({
+      actorId: user.id,
+      action: AUDIT_ACTIONS.LOGIN_SUCCESS,
+      entityType: AUDIT_ENTITY_TYPES.USER,
+      entityId: user.id,
+      ipAddress: ctx.ipAddress,
+      userAgent: ctx.userAgent,
+    }, database);
     return { tokens, user: toCurrentUser(user) };
   },
 

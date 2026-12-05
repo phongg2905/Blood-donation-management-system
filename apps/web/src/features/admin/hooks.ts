@@ -9,6 +9,7 @@ interface AdminCacheEntry<T> {
 
 const adminQueryCache = new Map<string, AdminCacheEntry<unknown>>();
 const adminInFlight = new Map<string, Promise<unknown>>();
+const CACHE_TTL_MS = 15_000;
 
 export function clearAdminQueryCache(keyPrefix?: string) {
   if (!keyPrefix) {
@@ -48,33 +49,33 @@ export function useAdminQuery<T>(
     data?: T;
     error?: unknown;
     loading: boolean;
-  }>(() => ({
-    key: identity,
-    data: undefined,
-    loading: enabled,
-  }));
+  }>(() => {
+    const cached = adminQueryCache.get(identity) as AdminCacheEntry<T> | undefined;
+    return { key: identity, data: cached?.data, loading: enabled && !cached };
+  });
 
   useEffect(() => {
     let active = true;
     if (!enabled) return;
 
-    setState({
-      key: identity,
-      data: undefined,
-      loading: true,
-    });
+    const cached = adminQueryCache.get(identity) as AdminCacheEntry<T> | undefined;
+    setState({ key: identity, data: cached?.data, loading: !cached });
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) return;
 
     let inFlight = adminInFlight.get(identity) as Promise<T> | undefined;
     if (!inFlight) {
-      inFlight = latest.current().finally(() => {
-        adminInFlight.delete(identity);
+      inFlight = latest.current().then((data) => {
+        if (adminInFlight.get(identity) === inFlight)
+          adminQueryCache.set(identity, { data, timestamp: Date.now() });
+        return data;
+      }).finally(() => {
+        if (adminInFlight.get(identity) === inFlight) adminInFlight.delete(identity);
       });
       adminInFlight.set(identity, inFlight);
     }
 
     void inFlight.then(
       (data) => {
-        adminQueryCache.set(identity, { data, timestamp: Date.now() });
         if (active) setState({ key: identity, data, loading: false });
       },
       (error) => {
@@ -87,16 +88,19 @@ export function useAdminQuery<T>(
     };
   }, [identity, revision, enabled]);
 
-  const data = state.key === identity ? state.data : undefined;
+  const cached = adminQueryCache.get(identity) as AdminCacheEntry<T> | undefined;
+  const data = state.key === identity ? state.data : cached?.data;
+  const loading = enabled && (state.key === identity ? state.loading : !cached);
 
   return {
     data,
     error: state.key === identity ? state.error : undefined,
-    loading: enabled && (state.key !== identity || state.loading),
-    isFetching: enabled && (state.key !== identity || state.loading),
+    loading,
+    isFetching: loading,
     retry: useCallback(() => {
       adminQueryCache.delete(identity);
       adminInFlight.delete(identity);
+      setState({ key: identity, data: undefined, loading: true });
       setRevision((n) => n + 1);
     }, [identity]),
   };
