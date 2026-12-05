@@ -3,6 +3,7 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
 
 import { clearCampaignQueryCache } from '@/features/campaigns/hooks';
+import { clearAdminQueryCache } from '@/features/admin/hooks';
 import { clearWorkflowQueryCache } from '@/features/workflow/hooks';
 
 // jsdom environments start slowly on some machines; the default 1s window for
@@ -15,6 +16,7 @@ beforeEach(() => {
   window.localStorage.clear();
   clearWorkflowQueryCache();
   clearCampaignQueryCache();
+  clearAdminQueryCache();
 });
 
 // React Testing Library only auto-cleans when globals are enabled; we import

@@ -702,13 +702,37 @@
 
 .workflow-questions {
   display: grid;
+  gap: 24px;
+}
+.workflow-questions > section {
+  display: grid;
   gap: 12px;
+}
+.workflow-questions > section > h3 {
+  margin: 0;
+  font-size: 1rem;
 }
 .workflow-question {
   border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 12px 14px;
   margin: 0;
+}
+.workflow-question > label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.workflow-question > input:not([type='radio']),
+.workflow-question > textarea {
+  display: block;
+  width: min(100%, 500px);
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface, #fff);
 }
 .workflow-question legend {
   font-weight: 600;
@@ -2010,6 +2034,43 @@
   width: 100%;
   box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.15);
   overflow: hidden;
+}
+
+.cert-modal-dialog form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 90vh;
+}
+
+.cert-modal-dialog .test-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cert-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.cert-form-field {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.cert-form-field .form-input {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .cert-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cert-dropzone {

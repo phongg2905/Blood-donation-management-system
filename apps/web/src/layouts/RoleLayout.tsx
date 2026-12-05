@@ -1,11 +1,21 @@
 import type { ReactNode } from 'react';
+import { lazy, Suspense } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/features/auth/hooks/useAuth';
 import { resolveLayoutKind } from '@/features/auth/routing';
-import { AdminOverviewPage } from '@/features/admin/AdminOverviewPage';
 import { AdminLayout } from './AdminLayout';
 import { DonorLayout } from './DonorLayout';
 import { StaffLayout } from './StaffLayout';
+
+const AdminOverviewPage = lazy(() =>
+  import('@/features/admin/AdminOverviewPage').then((module) => ({ default: module.AdminOverviewPage })),
+);
+const pageFallback = (
+  <div role="status" aria-label="Đang tải trang…" style={{ display: 'grid', placeItems: 'center', minHeight: '40vh' }}>
+    <Spinner />
+  </div>
+);
 
 export interface RoleLayoutProps {
   children?: ReactNode;
@@ -30,8 +40,22 @@ export function RoleLayout({ children }: RoleLayoutProps) {
       location.pathname === '/' || location.pathname === '/admin'
         ? <AdminOverviewPage />
         : content;
-    return <AdminLayout>{adminContent}</AdminLayout>;
+    return (
+      <AdminLayout>
+        <Suspense fallback={pageFallback}>{adminContent}</Suspense>
+      </AdminLayout>
+    );
   }
-  if (kind === 'staff') return <StaffLayout>{content}</StaffLayout>;
-  return <DonorLayout>{content}</DonorLayout>;
+  if (kind === 'staff') {
+    return (
+      <StaffLayout>
+        <Suspense fallback={pageFallback}>{content}</Suspense>
+      </StaffLayout>
+    );
+  }
+  return (
+    <DonorLayout>
+      <Suspense fallback={pageFallback}>{content}</Suspense>
+    </DonorLayout>
+  );
 }

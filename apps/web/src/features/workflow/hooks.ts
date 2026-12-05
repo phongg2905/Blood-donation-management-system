@@ -9,6 +9,7 @@ interface WorkflowCacheEntry<T> {
 
 const workflowQueryCache = new Map<string, WorkflowCacheEntry<unknown>>();
 const workflowInFlight = new Map<string, Promise<unknown>>();
+const CACHE_TTL_MS = 15_000;
 
 export function clearWorkflowQueryCache(keyPrefix?: string) {
   if (!keyPrefix) {
@@ -50,33 +51,33 @@ export function useWorkflowQuery<T>(
     data?: T;
     error?: unknown;
     loading: boolean;
-  }>(() => ({
-    key: identity,
-    data: undefined,
-    loading: enabled,
-  }));
+  }>(() => {
+    const cached = workflowQueryCache.get(identity) as WorkflowCacheEntry<T> | undefined;
+    return { key: identity, data: cached?.data, loading: enabled && !cached };
+  });
 
   useEffect(() => {
     let active = true;
     if (!enabled) return;
 
-    setState({
-      key: identity,
-      data: undefined,
-      loading: true,
-    });
+    const cached = workflowQueryCache.get(identity) as WorkflowCacheEntry<T> | undefined;
+    setState({ key: identity, data: cached?.data, loading: !cached });
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) return;
 
     let inFlight = workflowInFlight.get(identity) as Promise<T> | undefined;
     if (!inFlight) {
-      inFlight = latest.current().finally(() => {
-        workflowInFlight.delete(identity);
+      inFlight = latest.current().then((data) => {
+        if (workflowInFlight.get(identity) === inFlight)
+          workflowQueryCache.set(identity, { data, timestamp: Date.now() });
+        return data;
+      }).finally(() => {
+        if (workflowInFlight.get(identity) === inFlight) workflowInFlight.delete(identity);
       });
       workflowInFlight.set(identity, inFlight);
     }
 
     void inFlight.then(
       (data) => {
-        workflowQueryCache.set(identity, { data, timestamp: Date.now() });
         if (active) setState({ key: identity, data, loading: false });
       },
       (error) => {
@@ -89,13 +90,15 @@ export function useWorkflowQuery<T>(
     };
   }, [identity, revision, enabled]);
 
+  const cached = workflowQueryCache.get(identity) as WorkflowCacheEntry<T> | undefined;
   return {
-    data: state.key === identity ? state.data : undefined,
+    data: state.key === identity ? state.data : cached?.data,
     error: state.key === identity ? state.error : undefined,
-    loading: enabled && (state.key !== identity || state.loading),
+    loading: enabled && (state.key === identity ? state.loading : !cached),
     retry: useCallback(() => {
       workflowQueryCache.delete(identity);
       workflowInFlight.delete(identity);
+      setState({ key: identity, data: undefined, loading: true });
       setRevision((n) => n + 1);
     }, [identity]),
   };

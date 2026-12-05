@@ -20,6 +20,7 @@ interface CampaignCacheEntry<T> {
 
 const campaignQueryCache = new Map<string, CampaignCacheEntry<unknown>>();
 const campaignInFlight = new Map<string, Promise<unknown>>();
+const CACHE_TTL_MS = 15_000;
 
 export function clearCampaignQueryCache(keyPrefix?: string) {
   if (!keyPrefix) {
@@ -56,33 +57,33 @@ export function useCampaignQuery<T>(
     data?: T;
     error?: unknown;
     loading: boolean;
-  }>(() => ({
-    key: identity,
-    data: undefined,
-    loading: enabled,
-  }));
+  }>(() => {
+    const cached = campaignQueryCache.get(identity) as CampaignCacheEntry<T> | undefined;
+    return { key: identity, data: cached?.data, loading: enabled && !cached };
+  });
 
   useEffect(() => {
     let active = true;
     if (!enabled) return;
 
-    setState({
-      key: identity,
-      data: undefined,
-      loading: true,
-    });
+    const cached = campaignQueryCache.get(identity) as CampaignCacheEntry<T> | undefined;
+    setState({ key: identity, data: cached?.data, loading: !cached });
+    if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) return;
 
     let inFlight = campaignInFlight.get(identity) as Promise<T> | undefined;
     if (!inFlight) {
-      inFlight = latest.current().finally(() => {
-        campaignInFlight.delete(identity);
+      inFlight = latest.current().then((data) => {
+        if (campaignInFlight.get(identity) === inFlight)
+          campaignQueryCache.set(identity, { data, timestamp: Date.now() });
+        return data;
+      }).finally(() => {
+        if (campaignInFlight.get(identity) === inFlight) campaignInFlight.delete(identity);
       });
       campaignInFlight.set(identity, inFlight);
     }
 
     void inFlight.then(
       (data) => {
-        campaignQueryCache.set(identity, { data, timestamp: Date.now() });
         if (active) setState({ key: identity, data, loading: false });
       },
       (error) => {
@@ -94,16 +95,19 @@ export function useCampaignQuery<T>(
     };
   }, [identity, revision, enabled]);
 
-  const data = state.key === identity ? state.data : undefined;
+  const cached = campaignQueryCache.get(identity) as CampaignCacheEntry<T> | undefined;
+  const data = state.key === identity ? state.data : cached?.data;
+  const loading = enabled && (state.key === identity ? state.loading : !cached);
 
   return {
     data,
     error: state.key === identity ? state.error : undefined,
-    loading: enabled && (state.key !== identity || state.loading),
-    isFetching: enabled && (state.key !== identity || state.loading),
+    loading,
+    isFetching: loading,
     retry: useCallback(() => {
       campaignQueryCache.delete(identity);
       campaignInFlight.delete(identity);
+      setState({ key: identity, data: undefined, loading: true });
       setRevision((n) => n + 1);
     }, [identity]),
   };

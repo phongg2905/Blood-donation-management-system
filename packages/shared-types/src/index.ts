@@ -803,6 +803,7 @@ export interface CurrentUser {
   citizenId?: string | null;
   phone?: string | null;
   address?: string | null;
+  dateOfBirth?: string | null;
   roles: AllRoleCode[];
   permissions: PermissionCode[];
 }

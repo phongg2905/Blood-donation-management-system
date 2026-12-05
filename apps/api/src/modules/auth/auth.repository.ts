@@ -1,4 +1,4 @@
-import type { Prisma, User } from '@prisma/client';
+import { Prisma, type User } from '@prisma/client';
 import type { PermissionCode, RoleCode } from '@blood/shared-types';
 import { database } from '../../config/database';
 
@@ -7,13 +7,14 @@ export interface UserWithAccess extends User {
     phone: string | null;
     address: string | null;
     citizenId: string | null;
+    dateOfBirth: Date | string | null;
   } | null;
   roleCodes: RoleCode[];
   permissionCodes: PermissionCode[];
 }
 
 const withAccessInclude = {
-  donorProfile: { select: { phone: true, address: true, citizenId: true } },
+  donorProfile: { select: { phone: true, address: true, citizenId: true, dateOfBirth: true } },
   roles: {
     include: {
       role: { include: { permissions: { include: { permission: true } } } },
@@ -21,9 +22,7 @@ const withAccessInclude = {
   },
 } satisfies Prisma.UserInclude;
 
-type UserWithRoles = Prisma.UserGetPayload<{
-  include: typeof withAccessInclude;
-}>;
+type UserWithRoles = Prisma.UserGetPayload<{ include: typeof withAccessInclude }>;
 
 function toUserWithAccess(user: UserWithRoles): UserWithAccess {
   const roleCodes: RoleCode[] = [];
@@ -37,6 +36,36 @@ function toUserWithAccess(user: UserWithRoles): UserWithAccess {
   return { ...user, roleCodes, permissionCodes: [...permissionSet] };
 }
 
+// Auth needs one user and its effective access. Fetching nested Prisma
+// relations used several sequential database round trips through the remote
+// pooler; the indexed subqueries return the same shape in one statement.
+async function findWithAccess(condition: Prisma.Sql): Promise<UserWithAccess | null> {
+  const [user] = await database.$queryRaw<UserWithAccess[]>(Prisma.sql`
+    SELECT u.*,
+      CASE WHEN dp."id" IS NULL THEN NULL ELSE jsonb_build_object(
+        'phone', dp."phone", 'address', dp."address", 'citizenId', dp."citizenId",
+        'dateOfBirth', dp."dateOfBirth"
+      ) END AS "donorProfile",
+      COALESCE((
+        SELECT array_agg(r."code" ORDER BY r."code")
+        FROM "UserRole" ur JOIN "Role" r ON r."id" = ur."roleId"
+        WHERE ur."userId" = u."id"
+      ), ARRAY[]::text[]) AS "roleCodes",
+      COALESCE((
+        SELECT array_agg(DISTINCT p."code" ORDER BY p."code")
+        FROM "UserRole" ur
+        JOIN "RolePermission" rp ON rp."roleId" = ur."roleId"
+        JOIN "Permission" p ON p."id" = rp."permissionId"
+        WHERE ur."userId" = u."id"
+      ), ARRAY[]::text[]) AS "permissionCodes"
+    FROM "User" u
+    LEFT JOIN "DonorProfile" dp ON dp."userId" = u."id"
+    WHERE ${condition}
+    LIMIT 1
+  `);
+  return user ?? null;
+}
+
 // Security mutations for one account share this lock, including reset versus
 // refresh/login. Parameter binding keeps the UUID out of the SQL source.
 async function lockUser(tx: Prisma.TransactionClient, userId: string) {
@@ -45,57 +74,50 @@ async function lockUser(tx: Prisma.TransactionClient, userId: string) {
 
 export const authRepository = {
   async findByEmailWithAccess(email: string): Promise<UserWithAccess | null> {
-    const user = await database.user.findUnique({
-      where: { email },
-      include: withAccessInclude,
-    });
-    return user ? toUserWithAccess(user) : null;
+    return findWithAccess(Prisma.sql`u."email" = ${email}`);
   },
 
   async findByIdWithAccess(id: string): Promise<UserWithAccess | null> {
-    const user = await database.user.findUnique({
-      where: { id },
-      include: withAccessInclude,
-    });
-    return user ? toUserWithAccess(user) : null;
+    return findWithAccess(Prisma.sql`u."id" = ${id}::uuid`);
   },
 
-  findDonorRole(): Promise<{ id: string } | null> {
-    return database.role.findUnique({
-      where: { code: 'DONOR' },
-      select: { id: true },
-    });
+  emailExists(email: string): Promise<boolean> {
+    return database.user.findUnique({ where: { email }, select: { id: true } })
+      .then((user) => user !== null);
   },
 
-  /** Creates the user, assigns DONOR and stubs an empty DonorProfile in one transaction. */
+  /** Nested writes create the user, DONOR role and profile atomically. */
   createDonor(input: {
+    id: string;
     email: string;
     passwordHash: string;
     fullName: string;
     citizenId?: string | undefined;
     phone?: string | undefined;
-    donorRoleId: string;
+    session: {
+      id: string;
+      tokenHash: string;
+      expiresAt: Date;
+      ipAddress: string | null;
+      userAgent: string | null;
+    };
   }): Promise<User> {
-    return database.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: input.email,
-          passwordHash: input.passwordHash,
-          fullName: input.fullName,
-          isActive: true,
+    return database.user.create({
+      data: {
+        id: input.id,
+        email: input.email,
+        passwordHash: input.passwordHash,
+        fullName: input.fullName,
+        isActive: true,
+        roles: { create: { role: { connect: { code: 'DONOR' } } } },
+        donorProfile: {
+          create: {
+            citizenId: input.citizenId ?? null,
+            phone: input.phone ?? null,
+          },
         },
-      });
-      await tx.userRole.create({
-        data: { userId: user.id, roleId: input.donorRoleId },
-      });
-      await tx.donorProfile.create({
-        data: {
-          userId: user.id,
-          citizenId: input.citizenId ?? null,
-          phone: input.phone ?? null,
-        },
-      });
-      return user;
+        authSessions: { create: input.session },
+      },
     });
   },
 
@@ -147,13 +169,6 @@ export const authRepository = {
     });
   },
 
-  touchLastLogin(userId: string): Promise<User> {
-    return database.user.update({
-      where: { id: userId },
-      data: { lastLoginAt: new Date() },
-    });
-  },
-
   // --- AuthSession (refresh tokens) --------------------------------------
 
   createSession(input: {
@@ -165,19 +180,27 @@ export const authRepository = {
     userAgent: string | null;
   }, expectedPasswordHash: string | null): Promise<{ id: string } | null> {
     return database.$transaction(async (tx) => {
-      await lockUser(tx, input.userId);
-      const user = await tx.user.findUnique({ where: { id: input.userId } });
-      if (!user?.isActive || user.passwordHash !== expectedPasswordHash) return null;
+      // The conditional update claims the user row lock and verifies that
+      // the password and active status have not changed since verification.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: input.userId,
+          isActive: true,
+          passwordHash: expectedPasswordHash,
+        },
+        data: { lastLoginAt: new Date() },
+      });
+      if (updated.count !== 1) return null;
       return tx.authSession.create({
-      data: {
-        id: input.id,
-        userId: input.userId,
-        tokenHash: input.tokenHash,
-        expiresAt: input.expiresAt,
-        ipAddress: input.ipAddress,
-        userAgent: input.userAgent,
-      },
-      select: { id: true },
+        data: {
+          id: input.id,
+          userId: input.userId,
+          tokenHash: input.tokenHash,
+          expiresAt: input.expiresAt,
+          ipAddress: input.ipAddress,
+          userAgent: input.userAgent,
+        },
+        select: { id: true },
       });
     });
   },

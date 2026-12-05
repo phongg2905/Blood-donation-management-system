@@ -16,13 +16,15 @@ export const notificationRepository = {
     database.notification.update({ where: { id }, data: { status: 'FAILED' } }),
 
   listByUser: async (userId: string, skip: number, take: number) => {
-    const items = await database.notification.findMany({
+    const [items, total] = await Promise.all([
+      database.notification.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' },
         skip,
         take,
-      });
-    const total = await database.notification.count({ where: { userId } });
+      }),
+      database.notification.count({ where: { userId } }),
+    ]);
     return [items, total] as const;
   },
 

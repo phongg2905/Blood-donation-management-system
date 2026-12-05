@@ -47,6 +47,13 @@ export const envSchema = z
     ADMIN_EMAIL: z.string().regex(emailPattern).optional(),
     ADMIN_PASSWORD: z.string().min(12).optional(),
     ADMIN_FULL_NAME: z.string().min(1).max(200).optional(),
+
+    // Supabase Storage (server-side certificate uploads via service role key).
+    SUPABASE_URL: z.string().url().optional(),
+    VITE_SUPABASE_URL: z.string().url().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+    SUPABASE_BUCKET_CERTIFICATES: z.string().trim().min(1).optional(),
+    VITE_SUPABASE_BUCKET_CERTIFICATES: z.string().trim().min(1).optional(),
   })
   .superRefine((value, ctx) => {
     const missing = (path: string, message: string) =>

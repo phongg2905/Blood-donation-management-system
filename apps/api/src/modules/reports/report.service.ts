@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { parseDomain } from '../../common/helpers/domain-validation';
 import { database } from '../../config/database';
@@ -11,125 +12,79 @@ const querySchema = z.object({
 export const reportService = {
   async donations(query: unknown) {
     const filter = parseDomain(querySchema, query);
-    const where = {
-      status: 'COMPLETED' as const,
-      ...(filter.from || filter.to
-        ? {
-            donatedAt: {
-              ...(filter.from ? { gte: filter.from } : {}),
-              ...(filter.to ? { lte: filter.to } : {}),
-            },
-          }
-        : {}),
-      ...(filter.campaignId
-        ? {
-            screening: {
-              checkIn: { registration: { campaignId: filter.campaignId } },
-            },
-          }
-        : {}),
-    };
+    const from = filter.from
+      ? Prisma.sql`AND d."donatedAt" >= ${filter.from}`
+      : Prisma.empty;
+    const to = filter.to
+      ? Prisma.sql`AND d."donatedAt" <= ${filter.to}`
+      : Prisma.empty;
+    const matchingCampaign = filter.campaignId
+      ? Prisma.sql`AND r."campaignId" = ${filter.campaignId}::uuid`
+      : Prisma.empty;
+    const selectedCampaign = filter.campaignId
+      ? Prisma.sql`WHERE c."id" = ${filter.campaignId}::uuid`
+      : Prisma.empty;
 
-    const donations = await database.donation.findMany({
-      where,
-      include: {
-        screening: {
-          include: {
-            checkIn: {
-              include: {
-                registration: {
-                  include: {
-                    campaign: { select: { id: true, name: true } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-      orderBy: { donatedAt: 'desc' },
-    });
-
-    const campaigns = await database.donationCampaign.findMany({
-      ...(filter.campaignId ? { where: { id: filter.campaignId } } : {}),
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    });
-
-    const campaignStats = new Map<
-      string,
-      {
-        campaignId: string;
-        campaignName: string;
-        donations: number;
-        units: number;
-        volumeMl: number;
-        donorIds: Set<string>;
-      }
-    >();
-
-    for (const c of campaigns) {
-      campaignStats.set(c.id, {
-        campaignId: c.id,
-        campaignName: c.name,
-        donations: 0,
-        units: 0,
-        volumeMl: 0,
-        donorIds: new Set<string>(),
-      });
-    }
-
-    let totalVolumeMl = 0;
-    const allDonorIds = new Set<string>();
-
-    for (const d of donations) {
-      const reg = d.screening?.checkIn?.registration;
-      const campaign = reg?.campaign;
-      const donorId = reg?.donorId;
-      const vol = d.volumeMl ?? 0;
-      totalVolumeMl += vol;
-      if (donorId) allDonorIds.add(donorId);
-
-      if (campaign) {
-        let entry = campaignStats.get(campaign.id);
-        if (!entry) {
-          entry = {
-            campaignId: campaign.id,
-            campaignName: campaign.name,
-            donations: 0,
-            units: 0,
-            volumeMl: 0,
-            donorIds: new Set<string>(),
-          };
-          campaignStats.set(campaign.id, entry);
-        }
-        entry.donations += 1;
-        entry.units += 1;
-        entry.volumeMl += vol;
-        if (donorId) entry.donorIds.add(donorId);
-      }
-    }
-
-    const rows = Array.from(campaignStats.values()).map((c) => ({
-      campaignId: c.campaignId,
-      campaignName: c.campaignName,
-      donations: c.donations,
-      units: c.units,
-      volumeMl: c.volumeMl,
-      uniqueDonors: c.donorIds.size,
+    // Aggregate in PostgreSQL. The API receives one row per campaign rather
+    // than every completed donation and its nested relations.
+    const result = await database.$queryRaw<Array<{
+      campaignId: string;
+      campaignName: string;
+      donations: number;
+      volumeMl: number;
+      uniqueDonors: number;
+      totalDonations: number;
+      totalVolumeMl: number;
+      totalUniqueDonors: number;
+    }>>(Prisma.sql`
+      WITH matching AS (
+        SELECT d."id", d."volumeMl", r."donorId", r."campaignId"
+        FROM "Donation" d
+        JOIN "Screening" s ON s."id" = d."screeningId"
+        JOIN "CheckIn" ci ON ci."id" = s."checkInId"
+        JOIN "Registration" r ON r."id" = ci."registrationId"
+        WHERE d."status" = 'COMPLETED' ${from} ${to} ${matchingCampaign}
+      ), totals AS (
+        SELECT COUNT(*)::int AS "totalDonations",
+          COALESCE(SUM("volumeMl"), 0)::int AS "totalVolumeMl",
+          COUNT(DISTINCT "donorId")::int AS "totalUniqueDonors"
+        FROM matching
+      ), campaign_stats AS (
+        SELECT "campaignId", COUNT(*)::int AS donations,
+          COALESCE(SUM("volumeMl"), 0)::int AS "volumeMl",
+          COUNT(DISTINCT "donorId")::int AS "uniqueDonors"
+        FROM matching GROUP BY "campaignId"
+      )
+      SELECT c."id" AS "campaignId", c."name" AS "campaignName",
+        COALESCE(s.donations, 0)::int AS donations,
+        COALESCE(s."volumeMl", 0)::int AS "volumeMl",
+        COALESCE(s."uniqueDonors", 0)::int AS "uniqueDonors",
+        t."totalDonations", t."totalVolumeMl", t."totalUniqueDonors"
+      FROM "DonationCampaign" c
+      LEFT JOIN campaign_stats s ON s."campaignId" = c."id"
+      CROSS JOIN totals t
+      ${selectedCampaign}
+      ORDER BY c."name" ASC
+    `);
+    const rows = result.map((item) => ({
+      campaignId: item.campaignId,
+      campaignName: item.campaignName,
+      donations: item.donations,
+      units: item.donations,
+      volumeMl: item.volumeMl,
+      uniqueDonors: item.uniqueDonors,
     }));
-
-    const totals = {
-      donations: donations.length,
-      units: donations.length,
-      volumeMl: totalVolumeMl,
-      uniqueDonors: allDonorIds.size,
-    };
-
+    const totalDonations = result[0]?.totalDonations ?? 0;
+    const totalVolumeMl = result[0]?.totalVolumeMl ?? 0;
     return {
       rows,
-      totals,
-      totalDonations: donations.length,
+      totals: {
+        donations: totalDonations,
+        units: totalDonations,
+        volumeMl: totalVolumeMl,
+        uniqueDonors: result[0]?.totalUniqueDonors ?? 0,
+      },
+      totalDonations,
       totalVolumeMl,
     };
   },

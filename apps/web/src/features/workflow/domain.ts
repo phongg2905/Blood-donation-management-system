@@ -125,43 +125,62 @@ export function formatBloodTypeDisplay(
   return 'Chờ kết quả Lab';
 }
 
-/**
- * Health declaration questions shown during registration.
- *
- * The frontend only records the declared answers — it never turns them into an
- * eligibility decision. Screening (done by staff) is the only place that
- * concludes eligibility, so no medical threshold is invented here.
- */
+/** Part II of Appendix 2, Circular 26/2013/TT-BYT, adapted for online entry. */
+export const HEALTH_QUESTIONNAIRE_VERSION = 'TT26-2013-PL2-v1';
+/** Labels retained so previously submitted six-question declarations stay readable. */
+export const LEGACY_HEALTH_QUESTIONS = [
+  { code: 'FEVER', label: 'Trong 24 giờ qua bạn có sốt hoặc mệt mỏi bất thường?' },
+  { code: 'INFECTION', label: 'Bạn đang mắc bệnh nhiễm trùng hoặc đang điều trị bằng kháng sinh?' },
+  { code: 'MEDICATION', label: 'Bạn đang dùng thuốc điều trị bệnh mạn tính?' },
+  { code: 'RECENT_DONATION', label: 'Bạn đã hiến máu trong vòng 3 tháng gần đây?' },
+  { code: 'PREGNANCY', label: 'Bạn đang mang thai hoặc đang cho con bú?' },
+  { code: 'SURGERY', label: 'Bạn đã phẫu thuật hoặc xăm hình trong 6 tháng gần đây?' },
+] as const;
 export const HEALTH_QUESTIONS = [
-  {
-    code: 'FEVER',
-    label: 'Trong 24 giờ qua bạn có sốt hoặc mệt mỏi bất thường?',
-  },
-  {
-    code: 'INFECTION',
-    label: 'Bạn đang mắc bệnh nhiễm trùng hoặc đang điều trị bằng kháng sinh?',
-  },
-  {
-    code: 'MEDICATION',
-    label: 'Bạn đang dùng thuốc điều trị bệnh mạn tính?',
-  },
-  {
-    code: 'RECENT_DONATION',
-    label: 'Bạn đã hiến máu trong vòng 3 tháng gần đây?',
-  },
-  {
-    code: 'PREGNANCY',
-    label: 'Bạn đang mang thai hoặc đang cho con bú?',
-  },
-  {
-    code: 'SURGERY',
-    label: 'Bạn đã phẫu thuật hoặc xăm hình trong 6 tháng gần đây?',
-  },
+  { code: 'UNWELL_NOW', group: 'Sức khỏe hiện tại', label: 'Hiện tại bạn có cảm thấy sức khỏe không tốt hoặc có dấu hiệu bất thường?' },
+  { code: 'SAFETY_CRITICAL_WORK', group: 'Công việc và lần hiến trước', label: 'Bạn có làm việc trên cao, dưới độ sâu, vận hành phương tiện công cộng hoặc vận động, tập luyện nặng?' },
+  { code: 'CARDIOVASCULAR', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh tim mạch?' },
+  { code: 'LIVER_HEPATITIS', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh gan hoặc viêm gan?' },
+  { code: 'KIDNEY', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh thận?' },
+  { code: 'ENDOCRINE', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh nội tiết?' },
+  { code: 'TB_RESPIRATORY', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh lao hoặc bệnh hô hấp?' },
+  { code: 'BLOOD_DISEASE', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh về máu?' },
+  { code: 'MENTAL_NEUROLOGICAL', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh tâm thần hoặc thần kinh?' },
+  { code: 'MALARIA', group: 'Tiền sử bệnh', label: 'Bạn đã từng mắc sốt rét?' },
+  { code: 'SYPHILIS', group: 'Tiền sử bệnh', label: 'Bạn đã từng mắc giang mai?' },
+  { code: 'HIV', group: 'Tiền sử bệnh', label: 'Bạn đã từng được chẩn đoán nhiễm HIV?' },
+  { code: 'OTHER_INFECTION', group: 'Tiền sử bệnh', label: 'Bạn đã hoặc đang mắc bệnh lây truyền khác?' },
+  { code: 'SURGERY_PROCEDURE', group: 'Can thiệp và phơi nhiễm', label: 'Bạn có tiền sử phẫu thuật hoặc thủ thuật y tế?' },
+  { code: 'VACCINE_BIOLOGICAL', group: 'Can thiệp và phơi nhiễm', label: 'Bạn có tiền sử tiêm vắc xin hoặc dùng chế phẩm sinh học?' },
+  { code: 'TRANSFUSION_TRANSPLANT', group: 'Can thiệp và phơi nhiễm', label: 'Bạn đã từng truyền máu, dùng chế phẩm máu hoặc ghép mô, cơ quan?' },
+  { code: 'TATTOO_PIERCING', group: 'Can thiệp và phơi nhiễm', label: 'Bạn đã từng xăm trổ hoặc xỏ khuyên?' },
+  { code: 'BLOOD_EXPOSURE', group: 'Can thiệp và phơi nhiễm', label: 'Bạn từng phơi nhiễm với máu hoặc dịch cơ thể của người khác?' },
+  { code: 'UNEXPLAINED_WEIGHT_LOSS', group: 'Biểu hiện bất thường', label: 'Bạn bị sụt cân không rõ lý do?' },
+  { code: 'NIGHT_SWEATS', group: 'Biểu hiện bất thường', label: 'Bạn có ra mồ hôi trộm?' },
+  { code: 'SKIN_MUCOSAL_LUMP', group: 'Biểu hiện bất thường', label: 'Bạn có u hoặc bướu trên da hay niêm mạc?' },
+  { code: 'PROLONGED_SWOLLEN_NODES', group: 'Biểu hiện bất thường', label: 'Bạn có hạch to kéo dài hơn một tháng?' },
+  { code: 'DIGESTIVE_DISORDER', group: 'Biểu hiện bất thường', label: 'Bạn có rối loạn tiêu hóa?' },
+  { code: 'PROLONGED_FEVER', group: 'Biểu hiện bất thường', label: 'Bạn có sốt trên 37,5°C kéo dài hơn 10 ngày?' },
+  { code: 'SUBSTANCE_USE', group: 'Yếu tố cần trao đổi riêng', label: 'Bạn có tiền sử sử dụng chất gây nghiện?' },
+  { code: 'SEXUAL_EXPOSURE', group: 'Yếu tố cần trao đổi riêng', label: 'Bạn có tiền sử quan hệ tình dục với người mắc viêm gan, HIV/AIDS hoặc người có quan hệ tình dục đồng giới?' },
+  { code: 'PREGNANT', group: 'Thai sản', label: 'Bạn đang mang thai?' },
+  { code: 'CHILD_UNDER_12_MONTHS', group: 'Thai sản', label: 'Bạn đang nuôi con nhỏ dưới 12 tháng tuổi?' },
+  { code: 'ILLNESS_LAST_WEEK', group: 'Trong tuần gần nhất', label: 'Trong tuần gần nhất bạn có mắc bệnh hoặc có triệu chứng bất thường?' },
+  { code: 'MEDICATION_LAST_WEEK', group: 'Trong tuần gần nhất', label: 'Trong tuần gần nhất bạn có dùng thuốc?' },
 ] as const;
 
 export const HEALTH_QUESTION_CODES = HEALTH_QUESTIONS.map(
   (question) => question.code,
 );
+
+export const HEALTH_QUESTION_GROUPS = [...new Set(HEALTH_QUESTIONS.map((question) => question.group))];
+
+export function formatHealthAnswer(value: boolean | number | string | undefined): string {
+  if (value === true) return 'Có';
+  if (value === false) return 'Không';
+  if (value === undefined || value === '') return 'Chưa khai báo';
+  return String(value);
+}
 
 /** Numeric measurement fields captured during screening. */
 export const MEASUREMENT_FIELDS = [
@@ -431,6 +450,22 @@ export function validateHealthDeclaration(
   for (const question of HEALTH_QUESTIONS)
     if (typeof answers[question.code] !== 'boolean')
       errors[question.code] = 'Vui lòng trả lời câu hỏi này.';
+  const count = answers.DONATION_COUNT;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0)
+    errors.DONATION_COUNT = 'Vui lòng nhập số lần đã hiến máu (nhập 0 nếu chưa từng hiến).';
+  if (typeof count === 'number' && count > 0) {
+    const date = answers.LAST_DONATION_DATE;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      Number.isNaN(new Date(date).getTime()) ||
+      new Date(date).toISOString().slice(0, 10) !== date ||
+      new Date(date).getTime() > Date.now())
+      errors.LAST_DONATION_DATE = 'Vui lòng nhập ngày hiến máu gần nhất hợp lệ.';
+  }
+  if ((answers.ILLNESS_LAST_WEEK === true || answers.MEDICATION_LAST_WEEK === true) &&
+    (typeof answers.LAST_WEEK_DETAILS !== 'string' || !answers.LAST_WEEK_DETAILS.trim()))
+    errors.LAST_WEEK_DETAILS = 'Vui lòng ghi rõ bệnh, triệu chứng hoặc thuốc đang dùng.';
+  if (typeof answers.MEDICAL_NOTES === 'string' && answers.MEDICAL_NOTES.length > 1000)
+    errors.MEDICAL_NOTES = 'Thông tin bổ sung tối đa 1000 ký tự.';
   if (!confirmed)
     errors.confirmed = 'Bạn cần xác nhận thông tin khai báo là đúng sự thật.';
   return errors;
