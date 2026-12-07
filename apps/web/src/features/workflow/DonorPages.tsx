@@ -21,7 +21,7 @@ import { uploadCertificatePhoto } from '@/services/supabase';
 import { useWorkflowQuery } from './hooks';
 import { useWorkflowRepository } from './repository';
 import { WorkflowShell } from './components';
-import { parseBackendBloodType } from './domain';
+import { hasTimeSlotEnded, parseBackendBloodType } from './domain';
 
 /* ==========================================================================
    Date / Time Utilities
@@ -321,7 +321,8 @@ export function DonorHistoryPage() {
     }
 
     const regDate = reg.slotStartsAt || reg.campaignStartsAt || reg.createdAt || '';
-    const isPast = Boolean(regDate && new Date(regDate).getTime() < Date.now());
+    const regEnd = reg.slotEndsAt || reg.campaignEndsAt || '';
+    const isPast = Boolean(regEnd && hasTimeSlotEnded(regEnd));
 
     let status: UnifiedAppointment['status'] = 'CONFIRMED';
     let statusLabel = 'Đã đăng ký';

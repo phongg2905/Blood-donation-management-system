@@ -11,6 +11,7 @@ import { MockWorkflowRepository } from './mock-repository';
 import { WorkflowRepositoryContext } from './repository';
 import {
   generateStandardBloodBagCode,
+  hasTimeSlotEnded,
   hasBloodTypeDiscrepancy,
   sortCampaignsForOperationalStation,
   sortRegistrationsForCheckIn,
@@ -57,6 +58,14 @@ const measurements = {
   TEMPERATURE: 36.8,
   HEMOGLOBIN: 14,
 };
+
+it('allows a time slot until its end boundary, then marks it ended', () => {
+  const slotStart = new Date('2030-01-01T08:00:00Z');
+  const slotEnd = new Date('2030-01-01T09:00:00Z');
+  expect(hasTimeSlotEnded(slotEnd, slotStart)).toBe(false);
+  expect(hasTimeSlotEnded(slotEnd, new Date(slotEnd.getTime() - 1))).toBe(false);
+  expect(hasTimeSlotEnded(slotEnd, slotEnd)).toBe(true);
+});
 
 describe('MockWorkflowRepository', () => {
   it('keeps a profile blood type as a reference and requires an explicit Rh value', () => {

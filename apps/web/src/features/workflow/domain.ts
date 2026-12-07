@@ -200,6 +200,10 @@ export type MeasurementFieldCode = (typeof MEASUREMENT_FIELDS)[number]['code'];
 
 export type FieldErrors = Record<string, string>;
 
+export function hasTimeSlotEnded(endsAt: string | Date, now: Date = new Date()): boolean {
+  return now.getTime() >= new Date(endsAt).getTime();
+}
+
 export class RegistrationResultUnknownError extends Error {
   constructor() {
     super('Registration result could not be confirmed');

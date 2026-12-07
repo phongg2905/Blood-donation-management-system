@@ -22,6 +22,7 @@ import { timeSlotRepository as repository } from './time-slot.repository';
 import {
   assertTimeSlotActive,
   assertTimeSlotHasCapacity,
+  assertTimeSlotNotEnded,
   timeSlotSchema,
   validateTimeSlot,
   validateTimeSlotPatch,
@@ -104,13 +105,7 @@ export const timeSlotService = {
     assertCampaignAcceptsRegistration(slot.campaign.status);
     assertRegistrationWindowOpen(slot.campaign);
 
-    const now = new Date();
-    if (now >= slot.startsAt) {
-      throw AppError.conflict(
-        ERROR_CODES.REGISTRATION_WINDOW_CLOSED,
-        'Khung giờ đã bắt đầu',
-      );
-    }
+    assertTimeSlotNotEnded(slot);
 
     // Defends against campaign dates edited after the slot was created.
     validateTimeSlot(slot, slot.campaign);

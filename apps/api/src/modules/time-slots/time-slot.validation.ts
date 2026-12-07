@@ -65,6 +65,19 @@ export function assertTimeSlotActive(slot: { isActive: boolean }): void {
   }
 }
 
+/** A donor may still book while a slot is in progress; the end is exclusive. */
+export function assertTimeSlotNotEnded(
+  slot: { endsAt: Date },
+  now: Date = new Date(),
+): void {
+  if (now >= slot.endsAt) {
+    throw AppError.conflict(
+      ERROR_CODES.REGISTRATION_WINDOW_CLOSED,
+      'Khung giờ đã kết thúc',
+    );
+  }
+}
+
 /** CANCELLED and WAITLISTED registrations are excluded from `occupied` upstream. */
 export function assertTimeSlotHasCapacity(
   capacity: number,

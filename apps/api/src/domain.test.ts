@@ -12,7 +12,10 @@ import {
   assertCanIssueCertificate,
   assertCanScreen,
 } from './common/helpers/workflow-validation';
-import { validateTimeSlot } from './modules/time-slots/time-slot.validation';
+import {
+  assertTimeSlotNotEnded,
+  validateTimeSlot,
+} from './modules/time-slots/time-slot.validation';
 import {
   validateCampaign,
   validateCampaignPatch,
@@ -55,6 +58,21 @@ test('time slot accepts boundary times, rejects reversed/outside dates and inval
       { ...slot, endsAt: new Date(end.getTime() + 1) },
       campaign,
     ),
+  );
+});
+
+test('time slot remains bookable after it starts and closes exactly at its end', () => {
+  assert.doesNotThrow(() => assertTimeSlotNotEnded(slot, start));
+  assert.doesNotThrow(() =>
+    assertTimeSlotNotEnded(slot, new Date(end.getTime() - 1)),
+  );
+  assert.throws(
+    () => assertTimeSlotNotEnded(slot, end),
+    (error: unknown) => error instanceof AppError &&
+      error.code === 'REGISTRATION_WINDOW_CLOSED',
+  );
+  assert.throws(() =>
+    assertTimeSlotNotEnded(slot, new Date(end.getTime() + 1)),
   );
 });
 

@@ -13,6 +13,7 @@ import {
   formatHealthAnswer,
   formatDate,
   formatSlotRange,
+  hasTimeSlotEnded,
   validateHealthDeclaration,
   type FieldErrors,
 } from './domain';
@@ -46,6 +47,7 @@ export function DonorRegistrationPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [healthErrors, setHealthErrors] = useState<FieldErrors>({});
   const [created, setCreated] = useState<DonorRegistration | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [params, setParams] = useSearchParams();
   const preselectId = params.get('campaign');
   const preselectApplied = useRef(false);
@@ -73,6 +75,22 @@ export function DonorRegistrationPage() {
     },
     Boolean(campaign),
   );
+
+  // Refresh the available state at the next slot end, even if the page is idle.
+  useEffect(() => {
+    if (step === 4) return;
+    const futureEnds = [
+      ...(slotData.data?.slots.map((item) => Date.parse(item.endsAt)) ?? []),
+      ...(slot ? [Date.parse(slot.endsAt)] : []),
+    ].filter((end) => end > nowMs);
+    if (futureEnds.length === 0) return;
+    const nextEnd = Math.min(...futureEnds);
+    const timer = window.setTimeout(
+      () => setNowMs(Date.now()),
+      Math.min(2_147_483_647, Math.max(1, nextEnd - Date.now() + 1)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [nowMs, slot, slotData.data, step]);
 
   // A donor reaches this screen from a campaign card
   // (`/donor/register?campaign=<id>`). Apply that choice once when the open
@@ -125,6 +143,10 @@ export function DonorRegistrationPage() {
 
   function confirm() {
     if (!campaign || !slot) return;
+    if (hasTimeSlotEnded(slot.endsAt)) {
+      setNowMs(Date.now());
+      return;
+    }
     void mutation.run(
       () =>
         workflow.register({
@@ -148,6 +170,8 @@ export function DonorRegistrationPage() {
       'Đăng ký hiến máu thành công.',
     );
   }
+
+  const selectedSlotEnded = slot ? hasTimeSlotEnded(slot.endsAt, new Date(nowMs)) : false;
 
   return (
     <div className="workflow-page">
@@ -213,11 +237,11 @@ export function DonorRegistrationPage() {
             {slotData.data?.slots
               .filter((item) => item.isActive)
               .map((item) => {
-                const isPast = new Date().getTime() >= new Date(item.startsAt).getTime();
+                const isEnded = hasTimeSlotEnded(item.endsAt, new Date(nowMs));
                 const registered = item.occupied ?? slotData.data?.counts[item.id] ?? 0;
                 const remaining = Math.max(item.capacity - registered, 0);
                 const full = remaining === 0;
-                const isUnavailable = isPast || full;
+                const isUnavailable = isEnded || full;
                 return (
                   <li key={item.id} className="workflow-list__item">
                     <div>
@@ -229,9 +253,9 @@ export function DonorRegistrationPage() {
                     </div>
                     <div className="workflow-list__side">
                       <span
-                        className={`pill pill--${isPast ? 'neutral' : full ? 'danger' : 'info'}`}
+                        className={`pill pill--${isEnded ? 'neutral' : full ? 'danger' : 'info'}`}
                       >
-                        {isPast ? 'Đã qua giờ' : full ? 'Hết chỗ' : 'Còn chỗ'}
+                        {isEnded ? 'Đã kết thúc' : full ? 'Hết chỗ' : 'Còn chỗ'}
                       </span>
                       <Button
                         disabled={isUnavailable}
@@ -240,7 +264,7 @@ export function DonorRegistrationPage() {
                           setStep(2);
                         }}
                       >
-                        {isPast ? 'Đã qua giờ' : full ? 'Hết chỗ' : 'Chọn khung giờ'}
+                        {isEnded ? 'Đã kết thúc' : full ? 'Hết chỗ' : 'Chọn khung giờ'}
                       </Button>
                     </div>
                   </li>
@@ -427,12 +451,17 @@ export function DonorRegistrationPage() {
               <li><span>Thông tin bổ sung</span><strong>{answers.MEDICAL_NOTES}</strong></li>
             )}
           </ul>
+          {selectedSlotEnded && (
+            <p className="workflow-empty" role="alert">
+              Khung giờ này đã kết thúc. Vui lòng quay lại chọn khung giờ khác.
+            </p>
+          )}
           <Feedback error={mutation.error} />
           <div className="workflow-actions">
             <Button variant="secondary" onClick={() => setStep(2)}>
               Quay lại sửa
             </Button>
-            <Button isLoading={mutation.pending} onClick={confirm}>
+            <Button isLoading={mutation.pending} disabled={selectedSlotEnded} onClick={confirm}>
               Xác nhận đăng ký
             </Button>
           </div>
