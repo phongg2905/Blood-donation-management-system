@@ -200,6 +200,13 @@ export type MeasurementFieldCode = (typeof MEASUREMENT_FIELDS)[number]['code'];
 
 export type FieldErrors = Record<string, string>;
 
+export class RegistrationResultUnknownError extends Error {
+  constructor() {
+    super('Registration result could not be confirmed');
+    this.name = 'RegistrationResultUnknownError';
+  }
+}
+
 const formatDateTimeOptions: Intl.DateTimeFormatOptions = {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -670,6 +677,12 @@ export function describeError(error: unknown): {
   message: string;
   fields: FieldErrors;
 } {
+  if (error instanceof RegistrationResultUnknownError) {
+    return {
+      message: 'Chưa xác nhận được kết quả đăng ký. Vui lòng kiểm tra mục Lịch sử hiến máu trước khi thử lại.',
+      fields: {},
+    };
+  }
   if (error instanceof ApiRequestError) {
     const generic: Record<number, string> = {
       400: 'Vui lòng kiểm tra thông tin đã nhập.',

@@ -3,6 +3,27 @@ import { ApiWorkflowRepository } from './repository';
 import { ApiAdminRepository } from '@/features/admin/repository';
 import { apiGetAll, setRefreshHandler } from '@/services/api';
 import { uploadCertificatePhoto } from '@/services/supabase';
+import { RegistrationResultUnknownError } from './domain';
+import type { RegistrationInput } from './types';
+
+const registrationInput: RegistrationInput = {
+  donorId: 'donor-1',
+  donorName: 'Nguyễn Văn A',
+  donorPhone: null,
+  campaign: {
+    id: 'campaign-1',
+    name: 'Đợt hiến hôm nay',
+    location: 'TP.HCM',
+    startsAt: '2026-12-07T09:00:00Z',
+    endsAt: '2026-12-07T14:00:00Z',
+  },
+  slot: {
+    id: 'slot-1',
+    startsAt: '2026-12-07T10:00:00Z',
+    endsAt: '2026-12-07T11:00:00Z',
+  },
+  health: { answers: { UNWELL_NOW: false }, confirmed: true },
+};
 
 const ok = (
   data: unknown,
@@ -16,12 +37,52 @@ const ok = (
     },
   );
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   setRefreshHandler(null);
 });
 
 describe('real API workflow adapters', () => {
+  it('confirms a saved registration after the POST response is lost without posting twice', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(ok([{
+        id: 'registration-1',
+        donorId: 'donor-1',
+        campaignId: 'campaign-1',
+        timeSlotId: 'slot-1',
+        status: 'SCHEDULED',
+      }]));
+    vi.stubGlobal('fetch', fetchMock);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    const saved = await new ApiWorkflowRepository().register(registrationInput);
+
+    expect(saved.id).toBe('registration-1');
+    expect(saved.status).toBe('SCHEDULED');
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      '/api/registrations',
+      '/api/registrations/my?limit=100',
+    ]);
+    timeout.mockRestore();
+  });
+
+  it('does not claim success when a lost POST response cannot be reconciled', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue(ok([]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = new ApiWorkflowRepository().register(registrationInput);
+    const assertion = expect(result).rejects.toBeInstanceOf(RegistrationResultUnknownError);
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
   it('loads all pages while preserving campaign filters', async () => {
     const fetchMock = vi
       .fn()

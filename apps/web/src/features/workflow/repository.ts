@@ -6,6 +6,7 @@ import type {
   ScreeningStatus,
 } from '@blood/shared-types';
 import {
+  ApiNetworkError,
   ApiRequestError,
   apiDelete,
   apiGet,
@@ -13,7 +14,7 @@ import {
   apiPatch,
   apiPost,
 } from '@/services/api';
-import { HEALTH_QUESTIONNAIRE_VERSION } from './domain';
+import { HEALTH_QUESTIONNAIRE_VERSION, RegistrationResultUnknownError } from './domain';
 import type {
   BackendBloodType,
   BloodBag,
@@ -262,14 +263,53 @@ export class ApiWorkflowRepository implements WorkflowRepository {
   }
 
   async register(input: RegistrationInput): Promise<DonorRegistration> {
-    const response = await apiPost<BackendRegistrationDto>('/registrations', {
-      campaignId: input.campaign.id,
-      timeSlotId: input.slot?.id || undefined,
-      healthDeclaration: {
-        answers: input.health.answers,
-        questionnaireVersion: HEALTH_QUESTIONNAIRE_VERSION,
-      },
-    });
+    let response;
+    try {
+      response = await apiPost<BackendRegistrationDto>(
+        '/registrations',
+        {
+          campaignId: input.campaign.id,
+          timeSlotId: input.slot?.id || undefined,
+          healthDeclaration: {
+            answers: input.health.answers,
+            questionnaireVersion: HEALTH_QUESTIONNAIRE_VERSION,
+          },
+        },
+        // The server writes the registration, schedule, audit and notification
+        // in one transaction. Its 20-second transaction budget exceeds the
+        // default 8-second read timeout.
+        { timeoutMs: 30_000 },
+      );
+    } catch (error) {
+      if (!(error instanceof ApiNetworkError) &&
+          !(error instanceof ApiRequestError && error.status >= 500)) {
+        throw error;
+      }
+
+      // The server may have committed after the browser lost its response.
+      // Check the donor's own records before reporting an unknown outcome;
+      // never repeat the POST and risk showing a duplicate-registration error.
+      for (const delayMs of [0, 1_500, 3_000]) {
+        if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+        try {
+          const registrations = await apiGet<BackendRegistrationDto[]>(
+            '/registrations/my?limit=100',
+            { timeoutMs: 8_000 },
+          );
+          const saved = registrations.data.find((item) =>
+            item.campaignId === input.campaign.id &&
+            item.timeSlotId === input.slot?.id &&
+            item.status !== 'CANCELLED',
+          );
+          if (saved) {
+            return mapRegistration(saved, input.campaign, input.slot, input.donorName);
+          }
+        } catch {
+          // A failed lookup is inconclusive; try again briefly.
+        }
+      }
+      throw new RegistrationResultUnknownError();
+    }
     return mapRegistration(
       response.data,
       input.campaign,
