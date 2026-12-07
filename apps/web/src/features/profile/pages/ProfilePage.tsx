@@ -193,8 +193,6 @@ function ProfileContent({ user }: { user: CurrentUser }) {
     .join('')
     .toUpperCase();
 
-  const primaryRoleLabel = user.roles.map((role) => ROLE_NAMES[role]).join(', ');
-
   return (
     <div className="profile-page-container">
       <header className="profile-desktop-header">
@@ -249,14 +247,8 @@ function ProfileContent({ user }: { user: CurrentUser }) {
         </div>
       </section>
 
-      {/* Quick Summary Cards (3 cards row) */}
+      {/* Quick Summary Cards */}
       <section className="profile-quick-grid" aria-label="Tóm tắt nhanh">
-        <div className="profile-quick-card">
-          <span className="profile-quick-card__label">Vai trò</span>
-          <span className="profile-quick-card__value" title={primaryRoleLabel}>
-            {primaryRoleLabel}
-          </span>
-        </div>
         <div className="profile-quick-card">
           <span className="profile-quick-card__label">Số CCCD</span>
           <span
@@ -317,11 +309,6 @@ function ProfileContent({ user }: { user: CurrentUser }) {
               <span className="profile-fact-item__value">
                 {user.address || 'Chưa cập nhật'}
               </span>
-            </div>
-
-            <div className="profile-fact-item">
-              <span className="profile-fact-item__label">Vai trò hệ thống</span>
-              <span className="profile-fact-item__value">{primaryRoleLabel}</span>
             </div>
           </div>
         </section>

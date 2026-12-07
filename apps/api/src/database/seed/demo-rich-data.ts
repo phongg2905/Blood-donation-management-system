@@ -13,6 +13,7 @@ import {
 import { hashPassword } from '../../common/security/password';
 import { database } from '../../config/database';
 import { env } from '../../config/env';
+import { upcomingDecemberCampaigns } from './upcoming-december-2026';
 
 const DEMO_PASSWORD = 'Donation@2026';
 
@@ -562,7 +563,7 @@ function generate150Donors() {
 }
 
 // ---------------------------------------------------------------------------
-// 6. 20 Donation Campaigns (Matching the approved plan)
+// 6. Donation Campaigns
 // ---------------------------------------------------------------------------
 
 interface CampaignSpec {
@@ -714,7 +715,7 @@ const CAMPAIGN_SPECS: CampaignSpec[] = [
     hospitalPrefix: 'RC',
   },
 
-  // Current & Upcoming Campaigns (Aligned with Nov 15, 2026 -> Mar 2027, 35 total)
+  // Current & Upcoming Campaigns (Nov 2026 to Mar 2027)
   {
     name: 'Ngày Hội Sinh Viên Hiến Máu Tình Nguyện',
     location: 'Nhà Văn Hóa Sinh Viên - ĐHQG TP.HCM, Đông Hòa, Dĩ An, Bình Dương',
@@ -895,21 +896,7 @@ const CAMPAIGN_SPECS: CampaignSpec[] = [
     targetBloodVolumeMl: 105000,
     hospitalPrefix: 'BM',
   },
-  {
-    name: 'Giọt Hồng Công Nghệ - Khu Công Nghệ Cao TP.HCM',
-    location: 'Trung tâm Đào tạo Khu Công nghệ cao - Xa lộ Hà Nội, Hiệp Phú, TP. Thủ Đức, TP.HCM',
-    organizerName: 'Công đoàn Khu Công nghệ cao phối hợp BV Chợ Rẫy',
-    contactPhone: '02837360291',
-    description: 'Ngày hội hiến máu của đội ngũ kỹ sư, chuyên gia và người lao động tại Khu Công nghệ cao TP.HCM.',
-    status: 'OPEN',
-    startsAt: new Date('2026-12-12T07:30:00+07:00'),
-    endsAt: new Date('2026-12-12T16:00:00+07:00'),
-    registrationOpensAt: new Date('2026-11-14T07:30:00+07:00'),
-    registrationClosesAt: new Date('2026-12-11T18:00:00+07:00'),
-    targetDonors: 220,
-    targetBloodVolumeMl: 77000,
-    hospitalPrefix: 'CR',
-  },
+  ...upcomingDecemberCampaigns,
   {
     name: 'Sắc Đỏ Quân Dân - Bệnh Viện Quân Y 175',
     location: 'Bệnh viện Quân Y 175 - 786 Nguyễn Kiệm, Phường 3, Gò Vấp, TP.HCM',
@@ -1244,7 +1231,7 @@ async function seedRichData() {
   }
   console.info(`Đã tạo thành công ${donorProfiles.length} Người hiến máu.`);
 
-  // 7. Create 35 Campaigns, TimeSlots, and Non-overlapping Staff Assignments
+  // 7. Create Campaigns, TimeSlots, and Non-overlapping Staff Assignments
   console.info(`\nĐang tạo ${CAMPAIGN_SPECS.length} Đợt hiến máu thực tế và cấu hình ca hiến, phân công nhân sự...`);
   let bagGlobalCounter = 100;
   let donorCursor = 0;
@@ -1943,7 +1930,7 @@ async function seedRichData() {
   console.log(`  + Điều phối viên (Coordinator):      5`);
   console.log(`  + Nhân viên y tế (Donation Staff):   45`);
   console.log(`  + Người hiến máu (Donor):            ${donorCount}`);
-  console.log(`- Tổng số Đợt hiến máu (Campaign):     ${campaignCount} (14 Hoàn thành, 17 Đang mở/Sắp mở, 2 Bản nháp, 2 Hủy)`);
+  console.log(`- Tổng số Đợt hiến máu (Campaign):     ${campaignCount} (14 Hoàn thành, 21 Đang mở/Sắp mở, 2 Bản nháp, 2 Hủy)`);
   console.log(`- Tổng số Khung giờ hiến (TimeSlot):   ${slotCount}`);
   console.log(`- Tổng số Lượt đăng ký (Registration): ${regCount}`);
   console.log(`- Tổng số Lượt khám (Screening):       ${screeningCount}`);
