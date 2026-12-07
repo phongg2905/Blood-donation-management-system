@@ -15,6 +15,7 @@
     "db:seed": "tsx src/database/seed/index.ts",
     "db:seed:rich": "tsx src/database/seed/demo-rich-data.ts",
     "db:seed:upcoming": "tsx src/database/seed/add-upcoming-december-2026.ts",
+    "db:seed:active-today": "tsx src/database/seed/add-active-today.ts",
     "test": "tsx --test src/app.test.ts src/domain.test.ts src/database.test.ts src/phase1.test.ts src/workflow.test.ts src/modules/auth/auth.test.ts src/modules/backups/backup-restore.operations.test.ts src/modules/blood-bags/blood-bag.service.test.ts src/modules/certificates/certificate-storage.service.test.ts"
   },
   "dependencies": {
